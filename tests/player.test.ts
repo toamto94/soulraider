@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLICK, HANG, MAX_HEALTH, SECTOR } from '../src/sim/constants';
+import { CLICK, HANG, JUMP, MAX_HEALTH, SECTOR } from '../src/sim/constants';
 import { Level } from '../src/sim/level';
 import { noInput, Player, type Input } from '../src/sim/player';
 import { createTestRoom } from '../src/sim/testRoom';
@@ -55,9 +55,23 @@ describe('jump distances', () => {
     p.place(mid(2), 4 * SECTOR + 30, 0);
     until(p, { forward: true, jump: false }, () => p.runTicks > 0);
     until(p, { forward: true, jump: true }, () => p.airborne);
-    expect(p.speed).toBe(75);
+    expect(p.speed).toBe(JUMP.run.forward);
     until(p, { forward: true }, () => !p.airborne);
     expect(p.y).toBe(0);
+  });
+
+  it.each([[2, false], [3, true]] as const)('running gap %i forgives an early jump, grab=%s', (gap, grab) => {
+    // Every take-off in the last 300 units before the edge must make it, and
+    // one more sector must stay out of reach from anywhere.
+    for (let d = 10; d <= 300; d += 10)
+      for (const g of [gap, gap + 1]) {
+        const p = new Player(gapLevel(g));
+        p.place(mid(2), 5 * SECTOR - d, 0);
+        Object.assign(p, { state: 'run', speed: 53, runTicks: 22 });
+        const far = SECTOR * (5 + g);
+        const done = () => p.z > far && p.y >= 0 && !p.airborne;
+        expect([d, g, until(p, { forward: true, jump: true, action: grab }, done, 110)]).toEqual([d, g, g === gap]);
+      }
   });
 
   it('is deterministic', () => {

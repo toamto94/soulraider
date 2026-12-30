@@ -21,7 +21,12 @@ export class Controls {
 
   constructor(canvas: HTMLElement, onKey: (code: string) => void) {
     addEventListener('keydown', (e) => {
-      if (e.metaKey || e.ctrlKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        // A browser or system shortcut. macOS also never reports the release
+        // of keys held together with Cmd, so let go of everything.
+        this.held.clear();
+        return;
+      }
       if (KEYS[e.code]) {
         e.preventDefault();
         this.held.add(e.code);

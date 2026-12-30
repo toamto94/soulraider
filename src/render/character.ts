@@ -171,7 +171,7 @@ function targetPose(p: Player, t: number, time: number): { pose: Pose; grounded:
     }
     case 'run': case 'walk': case 'walkBack': {
       const run = p.state === 'run';
-      const phase = run ? (p.runTicks / 22) * Math.PI * 2 : (t / 34) * Math.PI * 2 * (p.state === 'walkBack' ? -1 : 1);
+      const phase = run ? (p.runTicks / 22) * Math.PI * 2 : (t / 28) * Math.PI * 2 * (p.state === 'walkBack' ? -1 : 1);
       const s = Math.sin(phase);
       const c = Math.cos(phase);
       const swing = run ? 0.85 : 0.42;

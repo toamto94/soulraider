@@ -1,7 +1,7 @@
 import {
   AIR_STEP, BACKSTEP_SPEED, CLICK, DAMAGE_SPEED, DEATH_SPEED, FAST_FALL, GRAVITY, HANG, JUMP,
   MAX_HEALTH, MAX_JUMP_GRAB, RADIUS, RUNUP_TICKS, RUN_ACCEL, RUN_SPEED, SECTOR, SIDESTEP_SPEED,
-  STEP, STRIDE, TAKEOFF_WINDOW, WALK_SPEED,
+  STEP, STRIDE, TAKEOFF_WINDOW, TURN, WALK_SPEED,
 } from './constants';
 import { DX, DZ, type Block, type Dir, type Level } from './level';
 
@@ -163,7 +163,7 @@ export class Player {
     // Turning. Walk + left/right without moving is a sidestep.
     const side = (input.left ? 1 : 0) - (input.right ? 1 : 0);
     const sidestep = side !== 0 && input.walk && !input.forward && !input.back;
-    if (!sidestep) this.steer(side, running ? 7 : input.walk ? 4 : 6);
+    if (!sidestep) this.steer(side, !input.forward && !input.back ? TURN.stand : input.walk ? TURN.walk : TURN.run);
     else this.turn = 0;
 
     if (input.forward) {

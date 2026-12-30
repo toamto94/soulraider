@@ -19,8 +19,10 @@ export const GRAVITY = 6;
 /** Beyond this speed gravity drops to 1, as in the original. */
 export const FAST_FALL = 128;
 
-export const WALK_SPEED = 14;
-export const RUN_SPEED = 47;
+export const WALK_SPEED = 18;
+export const RUN_SPEED = 53;
+/** Fastest turn in degrees per tick, by movement. */
+export const TURN = { stand: 6, walk: 3, run: 5 } as const;
 export const RUN_ACCEL = 8;
 export const BACKSTEP_SPEED = 11;
 export const SIDESTEP_SPEED = 11;
@@ -32,7 +34,7 @@ export const STRIDE = 11;
 export const TAKEOFF_WINDOW = 5;
 
 export const JUMP = {
-  run: { up: 108, forward: 75 },
+  run: { up: 108, forward: 80 },
   stand: { up: 100, forward: 53 },
   side: { up: 94, forward: 40 },
   back: { up: 94, forward: 40 },

@@ -75,6 +75,8 @@ export class Player {
   prevYaw = 0;
 
   private turn = 0;
+  /** Ticks for which a short tap on jump is still remembered while running. */
+  private jumpMemory = 0;
   private last: Input = noInput();
   private from = { x: 0, y: 0, z: 0, yaw: 0 };
   private to = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -115,6 +117,7 @@ export class Player {
       action: input.action && !this.last.action,
       roll: input.roll && !this.last.roll,
     };
+    this.jumpMemory = pressed.jump ? STRIDE - TAKEOFF_WINDOW + 1 : Math.max(0, this.jumpMemory - 1);
     this.step(input, pressed);
     this.last = { ...input };
     this.touchBeacons();
@@ -153,7 +156,9 @@ export class Player {
       if (!input.forward && pressed.action && this.tryGrabBlock()) return;
     }
 
-    if (running && input.jump && this.canTakeOff()) return this.leap('jumpForward', JUMP.run);
+    // A tap between two take-off windows waits for the next one.
+    const wantsJump = input.jump || this.jumpMemory > 0;
+    if (running && wantsJump && this.canTakeOff()) return this.leap('jumpForward', JUMP.run);
     if (!running && input.jump) {
       this.speed = 0;
       this.turn = 0;
@@ -211,7 +216,7 @@ export class Player {
     if (this.settle()) return;
 
     // Walked off an edge: a held jump still counts, otherwise fall.
-    if (running && input.jump && this.runTicks >= RUNUP_TICKS) return this.leap('jumpForward', JUMP.run);
+    if (running && wantsJump && this.runTicks >= RUNUP_TICKS) return this.leap('jumpForward', JUMP.run);
     this.vy = 0;
     this.set('fall');
   }
@@ -316,6 +321,7 @@ export class Player {
     this.moveYaw = this.yaw + offset;
     this.turn = 0;
     this.runTicks = 0;
+    this.jumpMemory = 0;
     this.set(state);
     this.events.push('jump');
   }

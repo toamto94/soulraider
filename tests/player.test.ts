@@ -74,6 +74,16 @@ describe('jump distances', () => {
       }
   });
 
+  it('a short tap on jump while running always jumps after the run-up', () => {
+    for (let at = 24; at < 48; at++) {
+      const p = new Player(new Level(5, 40));
+      p.place(mid(2), 2000, 0);
+      hold(p, { forward: true }, at);
+      hold(p, { forward: true, jump: true }, 1);
+      expect([at, until(p, { forward: true }, () => p.airborne, 7)]).toEqual([at, true]);
+    }
+  });
+
   it('is deterministic', () => {
     const run = () => {
       const p = new Player(gapLevel(2));

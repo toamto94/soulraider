@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Soulraider movement test room</title>
+<meta name="claude:search" content="A playable 3D browser game prototype: a grey-block room for testing classic grid-based platforming moves with a hooded knight. The player runs, jumps gaps, grabs ledges, climbs a ladder, shimmies along a crack and pushes a block to light three fires. Dark fantasy action-adventure demo for keyboard or gamepad.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;700&family=Pirata+One&display=swap">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Game view"></canvas>
+<div id="hud">
+  <div id="bar"><div id="health"></div></div>
+  <div id="goal">Fires lit: <span id="fires">0 of 3</span></div>
+  <dl id="help">
+    <dt>W A S D or arrows</dt><dd>Run, turn, hop back</dd>
+    <dt>Space</dt><dd>Jump, plus a direction</dd>
+    <dt>E or J (hold)</dt><dd>Action: grab, climb, push</dd>
+    <dt>Shift</dt><dd>Walk, sidestep, stop at edges</dd>
+    <dt>Q or K</dt><dd>Roll and turn round</dd>
+    <dt>Drag the mouse</dt><dd>Look around</dd>
+    <dt>R / H</dt><dd>Back to last fire / hide help</dd>
+  </dl>
+</div>
+<button id="start"><b>Movement test room</b><span>Light the three fires. Needs a keyboard or a gamepad.</span><i>Click to play</i></button>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

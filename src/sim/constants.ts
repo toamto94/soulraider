@@ -27,8 +27,8 @@ export const RUN_ACCEL = 8;
 export const BACKSTEP_SPEED = 11;
 export const SIDESTEP_SPEED = 11;
 
-/** A running jump needs this many ticks of running first (about one sector). */
-export const RUNUP_TICKS = 18;
+/** A running jump needs this many ticks of running first (under half a second). */
+export const RUNUP_TICKS = 14;
 /** Ticks per stride; take-off is only possible in the first part of a stride. */
 export const STRIDE = 11;
 export const TAKEOFF_WINDOW = 5;

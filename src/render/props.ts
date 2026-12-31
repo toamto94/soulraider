@@ -18,8 +18,8 @@ export function propMaterials(stone: StoneMaterials, s: Surfaces): PropMaterials
   return {
     stone,
     cap: weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide }), s.rock, { scale: 0.42, bump: 0.8 }),
-    wood: weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), s.rock, { scale: 0.8, bump: 0.8 }),
-    iron: weathered(new THREE.MeshStandardMaterial({ color: 0x4b4039, roughness: 0.62, metalness: 0.8 }), s.rock, { scale: 0.9, bump: 0.5 }),
+    wood: weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), s.bark, { scale: 0.7, bump: 1.1 }),
+    iron: weathered(new THREE.MeshStandardMaterial({ color: 0x4b4039, roughness: 0.62, metalness: 0.7 }), s.iron, { scale: 0.8, bump: 0.7 }),
     block: weathered(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), s.rock, { scale: 0.46, bump: 1.1 }),
     leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
@@ -45,113 +45,61 @@ export function solid(g: THREE.BufferGeometry, m: THREE.Material) {
   return mesh;
 }
 
-/** A withered, drooping cap with ragged gills, as one coloured geometry. */
-export function capShape(r: number, high: number, rand: () => number, opts: { flat?: boolean; rotten?: boolean } = {}) {
-  const parts: THREE.BufferGeometry[] = [];
-  const glow: THREE.BufferGeometry[] = [];
-  const square = (a: number) => (opts.flat ? Math.pow(Math.pow(Math.abs(Math.cos(a)), 5) + Math.pow(Math.abs(Math.sin(a)), 5), -0.2) : 1);
-  const segs = 40;
-  // Outline from the middle of the top to the rim and back under to the stem.
-  const top = opts.flat
-    ? [[0, 0], [0.5, 0], [0.86, -0.01], [0.97, -0.06], [1.03, -0.16], [1.02, -0.27], [0.96, -0.32]]
-    : [[0, 1], [0.2, 0.97], [0.42, 0.86], [0.62, 0.68], [0.8, 0.44], [0.93, 0.18], [1.0, -0.02], [0.99, -0.12], [0.94, -0.13]];
-  const under = opts.flat ? [[0.96, -0.32], [0.6, -0.36], [0.2, -0.62]] : [[0.94, -0.13], [0.6, 0.02], [0.24, 0.02]];
-  const lathe = (line: number[][], color: (a: number, k: number) => THREE.Color) => {
-    const pos: number[] = [], col: number[] = [], idx: number[] = [];
-    for (let i = 0; i <= segs; i++) {
-      const a = (i / segs) * Math.PI * 2;
-      line.forEach(([x, y], j) => {
-        const wob = opts.flat ? 1 : 1 + (fbm(Math.cos(a) * 2.5 + r, Math.sin(a) * 2.5, high, 3) - 0.5) * 0.42;
-        const k = x * r * square(a) * wob;
-        const droop = opts.flat ? 0 : x * x * high * (0.05 + fbm(Math.cos(a) * 3 + 7, Math.sin(a) * 3, r, 3) * 0.45);
-        pos.push(Math.sin(a) * k, y * high - droop, Math.cos(a) * k);
-        const c = color(a, j / (line.length - 1));
-        col.push(c.r, c.g, c.b);
-      });
-    }
-    const n = line.length;
-    for (let i = 0; i < segs; i++) for (let j = 0; j < n - 1; j++) {
-      const p = i * n + j, q = p + n;
-      idx.push(p, p + 1, q, q, p + 1, q + 1);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g.toNonIndexed();
-  };
-  const red = new THREE.Color(opts.rotten ? 0x3c2a3a : 0x5a2a1e), dark = new THREE.Color(opts.rotten ? 0x1f1722 : 0x1a100d);
-  parts.push(lathe(top, (a, k) => red.clone().lerp(dark, Math.min(1, k * 0.75 + (fbm(Math.cos(a) * 3, Math.sin(a) * 3, k * 4, 3) - 0.5) * 0.7))));
-  const gill = new THREE.Color(opts.rotten ? 0x4b3d52 : 0x6a5a48), gap = new THREE.Color(0x15100c);
-  parts.push(lathe(under, (a, k) => gill.clone().lerp(gap, (Math.sin(a * 36) > 0 ? 0.6 : 0) + k * 0.35)));
-  // Spots sit on the skin of the cap.
-  const spots = 0;
-  for (let i = 0; i < spots; i++) {
-    const a = i * 2.399 + rand() * 0.6;
-    const k = Math.sqrt((i + 0.6) / spots) * 0.93;
-    let y = 0;
-    for (let j = 1; j < top.length; j++) if (k <= top[j][0]) {
-      const t = (k - top[j - 1][0]) / (top[j][0] - top[j - 1][0]);
-      y = top[j - 1][1] + (top[j][1] - top[j - 1][1]) * t;
-      break;
-    }
-    const size = r * (0.045 + rand() * 0.07);
-    const g = new THREE.SphereGeometry(size, 9, 5).scale(1, 0.3, 1);
-    g.rotateX(opts.flat ? 0 : k * 1.05).rotateY(a);
-    g.translate(Math.sin(a) * k * r * (opts.flat ? 0.88 : 1), y * high - (opts.flat ? 0 : k * k * high * 0.05), Math.cos(a) * k * r * (opts.flat ? 0.88 : 1));
-    parts.push(dye(g, opts.rotten ? 0x6d6272 : 0xe9d7ee));
-  }
-  return { cap: merge(parts), glow };
-}
-
-/** A round stone house under a mushroom roof, with lit windows. */
-export function mushroomTower(m: PropMaterials, rand: () => number, high: number, r: number) {
+/** What is left of a watchtower: thick walls with a broken crown, sometimes a spire. */
+export function ruinTower(m: PropMaterials, rand: () => number, high: number, r: number) {
   const g = new THREE.Group();
-  const rows = 9, segs = 22;
-  const wall = new THREE.CylinderGeometry(r * 0.88, r * 1.12, high, segs, rows, true).toNonIndexed();
-  const p = wall.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-    const k = 1 + (fbm(x * 2.2 + high, y * 2.2, z * 2.2, 2) - 0.5) * 0.16;
-    p.setXYZ(i, x * k, y + high / 2 - 0.15, z * k);
-  }
-  wall.computeVertexNormals();
-  wall.deleteAttribute('uv');
-  wall.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(0.95), 3));
-  g.add(solid(wall, m.stone.brick));
-
-  const roof = capShape(r * 1.95, r * 1.15, rand);
-  const cap = solid(roof.cap, m.cap);
-  cap.position.y = high + r * 0.05;
-  cap.rotation.set((rand() - 0.5) * 0.16, rand() * 6, (rand() - 0.5) * 0.16);
-  g.add(cap);
-
-  const wood: THREE.BufferGeometry[] = [], light: THREE.BufferGeometry[] = [], stone: THREE.BufferGeometry[] = [];
-  const at = (geo: THREE.BufferGeometry, a: number, y: number, out: number) =>
-    geo.translate(0, y, r * (1.1 - (y / high) * 0.24) * 0.985 + out).rotateY(a);
-  const door = rand() * 6.3;
-  wood.push(dye(at(new THREE.BoxGeometry(0.62, 1.25, 0.12), door, 0.62, 0), 0x2c1d17));
-  for (let i = -1; i <= 1; i++) wood.push(dye(at(new THREE.BoxGeometry(0.03, 1.2, 0.03).translate(i * 0.17, 0, 0), door, 0.62, 0.06), 0x0e0806));
-  for (let i = 0; i < 9; i++) {
-    const t = (i / 8) * Math.PI;
-    stone.push(at(new THREE.BoxGeometry(0.19, 0.17, 0.24).translate(Math.cos(t) * 0.42, Math.sin(t) * 0.42 + 0.58, 0), door, 0.62, 0));
-  }
-  const count = 1 + Math.floor(rand() * 2);
-  for (let i = 0; i < count; i++) {
-    const a = door + 1.1 + (i / count) * 5 + rand() * 0.4;
-    const y = high * (0.42 + rand() * 0.38);
-    light.push(dye(at(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 12, 1).rotateX(Math.PI / 2).scale(1, 1.5, 1), a, y, 0.03), 0xff7a2a, 0.55));
-    wood.push(dye(at(new THREE.BoxGeometry(0.03, 0.52, 0.04), a, y, 0.07), 0x120b08), dye(at(new THREE.BoxGeometry(0.36, 0.03, 0.04), a, y, 0.07), 0x120b08));
-    for (let j = 0; j < 8; j++) {
-      const t = (j / 8) * Math.PI * 2;
-      stone.push(at(new THREE.BoxGeometry(0.13, 0.13, 0.17).rotateZ(t).translate(Math.cos(t) * 0.24, Math.sin(t) * 0.33, 0), a, y, 0));
+  const seed = rand() * 50, spire = rand() < 0.45;
+  const crown = (a: number) => (spire ? 0 : Math.max(0, fbm(Math.cos(a) * 1.6 + seed, Math.sin(a) * 1.6, 3, 4) - 0.36) * high * 1.5);
+  const shell = (radius: number, inside: boolean) => {
+    const wall = new THREE.CylinderGeometry(radius * 0.9, radius * 1.12, high, 40, 14, true).toNonIndexed();
+    const p = wall.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const [x, y, z] = [p.getX(i), p.getY(i) + high / 2, p.getZ(i)];
+      const a = Math.atan2(x, z), t = y / high;
+      const k = 1 + (fbm(x * 1.4 + seed, y * 1.4, z * 1.4, 3) - 0.5) * 0.12;
+      // The crown is bitten off in steps, the way courses of stone break away.
+      const cut = Math.round((crown(a) * t * t) / 0.22) * 0.22;
+      p.setXYZ(i, x * k, y - cut - 0.2, z * k);
     }
+    wall.computeVertexNormals();
+    wall.deleteAttribute('uv');
+    wall.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(inside ? 0.35 : 0.85), 3));
+    if (inside) {
+      const at = wall.getAttribute('position').array as Float32Array, n = wall.getAttribute('normal').array as Float32Array;
+      for (let i = 0; i < at.length; i += 9) for (let k = 0; k < 3; k++) [at[i + k], at[i + 3 + k]] = [at[i + 3 + k], at[i + k]];
+      for (let i = 0; i < n.length; i++) n[i] *= -1;
+    }
+    return wall;
+  };
+  g.add(solid(merge([shell(r, false), shell(r * 0.8, true)]), m.stone.brick));
+  const dark: THREE.BufferGeometry[] = [], light: THREE.BufferGeometry[] = [];
+  const at = (geo: THREE.BufferGeometry, a: number, y: number, out: number) => geo.translate(0, y, r * (1.12 - (y / high) * 0.22) + out).rotateY(a);
+  const door = rand() * 6.3;
+  dark.push(dye(at(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 14, 1).rotateX(Math.PI / 2), door, 1.05, 0), 0x030303), dye(at(new THREE.BoxGeometry(0.84, 1.2, 0.16), door, 0.45, 0), 0x030303));
+  for (let i = 0; i < 4; i++) {
+    const a = door + 0.8 + i * 1.45 + rand() * 0.4, y = high * (0.35 + rand() * 0.3);
+    const lit = rand() < 0.18;
+    (lit ? light : dark).push(dye(at(new THREE.BoxGeometry(0.13, 0.62, 0.1), a, y, 0.02), lit ? 0xff7a2a : 0x030303, lit ? 0.4 : 1));
   }
-  g.add(solid(merge(wood), m.wood), new THREE.Mesh(merge(light), m.glow));
-  const s = merge(stone.map((x) => { const f = x.toNonIndexed(); f.deleteAttribute('uv'); return f; }));
-  s.setAttribute('color', new THREE.BufferAttribute(new Float32Array(s.getAttribute('position').count * 3).fill(1.15), 3));
-  g.add(solid(s, m.stone.brick));
+  g.add(solid(merge(dark), m.wood));
+  if (light.length) g.add(new THREE.Mesh(merge(light), m.glow));
+  if (spire) {
+    const tall = r * 3.4;
+    const roof = new THREE.CylinderGeometry(0.03, r * 1.12, tall, 8, 12).toNonIndexed();
+    const p = roof.getAttribute('position');
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+      const t = y / tall + 0.5;
+      const sag = 1 + (fbm(x * 1.2 + seed, y * 1.2, z * 1.2, 3) - 0.5) * 0.3 - Math.sin(t * Math.PI) * 0.12;
+      p.setXYZ(i, x * sag + t * t * 0.12 * r, y + tall / 2 + high - 0.3, z * sag);
+      col.fill(0.3, i * 3, i * 3 + 3);
+    }
+    roof.computeVertexNormals();
+    roof.deleteAttribute('uv');
+    roof.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.add(solid(roof, m.stone.path));
+  }
   return g;
 }
 

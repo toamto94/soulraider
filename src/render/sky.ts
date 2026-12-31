@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { fbm, noise, random } from './noise';
 import { FOG, MOON, uniforms } from './materials';
-import { mushroomTower, type PropMaterials } from './props';
+import { ruinTower, type PropMaterials } from './props';
 
 const CLOUDS = `
   float h(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -105,18 +105,18 @@ export class Sky {
     const near = 240, far = 880;
     const pos: number[] = [], idx: number[] = [];
     const height = (x: number, z: number, d: number) => {
-      const f = 0.0041;
+      const f = 0.0026;
       const wx = x * f + fbm(x * f * 0.8, z * f * 0.8, 9, 3) * 1.4, wz = z * f + fbm(x * f * 0.8 + 7, z * f * 0.8, 4, 3) * 1.4;
       let h = 0, amp = 0.55, k = 1, prev = 1;
       for (let o = 0; o < 6; o++) {
         const r = 1 - Math.abs(noise(wx * k + o * 9, wz * k, o * 3) * 2 - 1);
         h += r * r * amp * prev;
         prev = 0.35 + r * 0.75;
-        amp *= 0.5;
+        amp *= 0.46;
         k *= 2.07;
       }
       const t = (d - near) / (far - near);
-      return -165 + Math.pow(h, 1.35) * (105 + t * 300) + t * 45;
+      return -150 + Math.pow(h, 1.2) * (80 + t * 260) + t * 40;
     };
     for (let i = 0; i <= rings; i++) {
       const d = near + (far - near) * Math.pow(i / rings, 1.35);
@@ -148,7 +148,7 @@ export class Sky {
       c.copy(dark).lerp(lightC, Math.pow(lit, 1.4));
       const haze = Math.min(1, Math.max(0, (d - near) / (far - near)) * 0.62 + Math.max(0, (-20 - y) / 150) * 0.75);
       const ahead = Math.pow(Math.max(0, (pos[i * 3] * moon.x + pos[i * 3 + 2] * moon.z) / d), 4);
-      c.lerp(new THREE.Color().copy(fog).multiplyScalar(0.8 + ahead * 0.9), Math.min(1, haze * 1.15));
+      c.lerp(new THREE.Color().copy(fog).multiplyScalar(0.8 + ahead * 0.9), Math.min(1, haze * 1.3));
       col.set([c.r, c.g, c.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -175,7 +175,7 @@ export class Sky {
     return out;
   }
 
-  /** Rock needles in the abyss that carry more mushroom towers. */
+  /** Rock needles in the abyss that carry more ruins. */
   private islands(props: PropMaterials) {
     const r = random(11);
     const spots: [number, number, number, number][] = [
@@ -196,7 +196,7 @@ export class Sky {
       rock.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.add(new THREE.Mesh(rock, props.stone.rock));
       for (let i = 0; i < 2 + Math.floor(r() * 2); i++) {
-        const t = mushroomTower(props, r, 3.2 + r() * 2.5, 1.3 + r() * 0.6);
+        const t = ruinTower(props, r, 3.2 + r() * 2.5, 1.3 + r() * 0.6);
         const a = r() * 6.3;
         t.position.set(Math.sin(a) * 3.2, 0.2, Math.cos(a) * 3.2);
         g.add(t);

@@ -3,12 +3,14 @@ import { RISE_TICKS, type Enemy } from '../sim/enemy';
 import type { Game } from '../sim/game';
 import { ABYSS } from '../sim/level';
 import { wrapAngle } from '../sim/player';
-import { assassin, daggerShape, husk, type Wardrobe } from './bodies';
+import { armAssassin, armHusk, dagger } from './bodies';
 import { Cape } from './cape';
 import { Figure } from './figure';
 import { addThrow, heroMove } from './heroAnimation';
 import { huskMove } from './huskAnimation';
-import { merge } from './props';
+import { uniforms } from './materials';
+import type { Models } from './models';
+import type { People } from './people';
 import { step, RUN, WALK } from './pose';
 import { M } from './units';
 
@@ -31,18 +33,16 @@ export class Hero {
   private knives: THREE.Object3D[] = [];
   private footDown = [true, true];
 
-  constructor(private game: Game, w: Wardrobe) {
-    this.figure = new Figure((b) => assassin(b, w));
-    this.cape = new Cape(this.figure, w.cape);
+  constructor(private game: Game, people: People, models: Models) {
+    this.figure = new Figure((s) => people.dress('hero', s));
+    this.cape = new Cape(this.figure, people.wardrobe.cape);
     this.y = game.player.y;
-    const d = daggerShape();
+    armAssassin(this.figure, models);
     for (const hand of ['handL', 'handR'] as const) {
-      const g = merge([d.blade, d.guard, d.grip].map((p) => { const f = p.toNonIndexed(); f.deleteAttribute('uv'); f.setAttribute('color', new THREE.BufferAttribute(new Float32Array(f.getAttribute('position').count * 3).fill(0.75), 3)); return f; }));
-      const knife = new THREE.Mesh(g, w.steel);
-      knife.scale.setScalar(1.35);
-      knife.position.set(0, -0.05, 0.02);
+      const knife = dagger(models);
+      knife.scale.setScalar(0.95);
+      knife.position.set(0, -0.08, 0.015);
       knife.rotation.x = -1.9;
-      knife.castShadow = true;
       this.figure.bones[hand].add(knife);
       this.knives.push(knife);
     }
@@ -82,6 +82,7 @@ export class Hero {
     figure.spin.position.y = move.pivot;
     figure.rig.position.y = -move.pivot;
     figure.root.updateMatrixWorld(true);
+    uniforms.heroBack.value.set(0, 0, -1).applyQuaternion(figure.bones.chest.getWorldQuaternion(new THREE.Quaternion()));
     this.cape.update(dt, time);
 
     const gait = p.state === 'run' ? RUN : p.state === 'walk' || p.state === 'walkBack' ? WALK : null;
@@ -105,8 +106,9 @@ export class HuskView {
   readonly figure: Figure;
   private gone = 0;
 
-  constructor(readonly enemy: Enemy, w: Wardrobe) {
-    this.figure = new Figure((b) => husk(b, w, enemy.brute));
+  constructor(readonly enemy: Enemy, people: People, models: Models) {
+    this.figure = new Figure((s) => people.dress(enemy.brute ? 'brute' : 'husk', s));
+    armHusk(this.figure, models, enemy.brute);
     this.figure.root.scale.setScalar(enemy.brute ? 1.3 : 1.06);
   }
 

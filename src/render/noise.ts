@@ -37,17 +37,3 @@ export function fbm(x: number, y: number, z = 0, octaves = 4, period = 0) {
   }
   return sum / total;
 }
-
-/** Distances to the nearest and second nearest scattered point (seamless). */
-export function cells(x: number, y: number, period: number): [number, number, number] {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  let a = 9, b = 9, id = 0;
-  for (let j = -1; j <= 1; j++)
-    for (let i = -1; i <= 1; i++) {
-      const cx = xi + i, cy = yi + j;
-      const wx = ((cx % period) + period) % period, wy = ((cy % period) + period) % period;
-      const d = Math.hypot(cx + hash(wx, wy, 5) - x, cy + hash(wx, wy, 9) - y);
-      if (d < a) { b = a; a = d; id = hash(wx, wy, 3); } else if (d < b) b = d;
-    }
-  return [a, b, id];
-}

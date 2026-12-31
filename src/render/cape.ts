@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { BODY } from './pose';
 import type { Figure } from './figure';
 
-const COLS = 9;
-const ROWS = 11;
-const LENGTH = 0.84;
+const COLS = 15;
+const ROWS = 15;
+const LENGTH = 0.9;
 
 /** A torn cape: particles joined by threads, pushed away by the body. */
 export class Cape {
@@ -23,14 +23,14 @@ export class Cape {
       for (let c = 0; c < COLS; c++) {
         uv.push((c / (COLS - 1)) * 3, r / 2.2);
         const k = 1 - (r / ROWS) * 0.35;
-        col.push(0.032 * k, 0.026 * k, 0.055 * k);
+        col.push(k, k, k);
       }
     for (let r = 0; r < ROWS - 1; r++)
       for (let c = 0; c < COLS - 1; c++) {
         const a = r * COLS + c, b = a + COLS;
         // Tears at the hem and a slit up the middle.
-        if (r >= ROWS - 2 && (c === 1 || c === 6)) continue;
-        if (r >= ROWS - 4 && c === 3) continue;
+        if (r >= ROWS - 2 && (c === 1 || c === 4 || c === 11)) continue;
+        if (r >= ROWS - 5 && c === 7) continue;
         idx.push(a, b, a + 1, a + 1, b, b + 1);
       }
     // Threads are longer in some columns, which makes the hem uneven.
@@ -53,7 +53,8 @@ export class Cape {
     const pins: THREE.Vector3[] = [];
     for (let c = 0; c < COLS; c++) {
       const t = (c / (COLS - 1)) * 2 - 1;
-      pins.push(new THREE.Vector3(t * 0.175, BODY.shoulderUp + 0.02 - t * t * 0.02, -0.125 + t * t * 0.07).applyMatrix4(chest));
+      // Pleats at the collar run down the cloth as folds.
+      pins.push(new THREE.Vector3(t * 0.19, BODY.shoulderUp - 0.045 - t * t * 0.02, -0.118 + t * t * 0.07 + (c % 2 ? 0.012 : -0.006)).applyMatrix4(chest));
     }
     const { now, old } = this;
     const last = now.length - 3;
@@ -73,9 +74,9 @@ export class Cape {
     const at = (n: 'hips' | 'spine' | 'chest' | 'thighL' | 'thighR' | 'shinL' | 'shinR' | 'footL' | 'footR', dy = 0) =>
       new THREE.Vector3(0, dy, 0).applyMatrix4(this.body.bones[n].matrixWorld);
     const balls: [THREE.Vector3, number][] = [
-      [at('chest', 0.11), 0.155], [at('chest', 0), 0.14], [at('spine', 0.03), 0.128], [at('hips', 0), 0.145],
-      [at('thighL', -0.12), 0.1], [at('thighR', -0.12), 0.1], [at('thighL', -0.26), 0.085], [at('thighR', -0.26), 0.085],
-      [at('shinL', -0.03), 0.078], [at('shinR', -0.03), 0.078], [at('shinL', -0.2), 0.07], [at('shinR', -0.2), 0.07],
+      [at('chest', 0.09), 0.142], [at('chest', 0), 0.148], [at('spine', 0.03), 0.15], [at('hips', 0), 0.17],
+      [at('thighL', -0.12), 0.122], [at('thighR', -0.12), 0.122], [at('thighL', -0.26), 0.107], [at('thighR', -0.26), 0.107],
+      [at('shinL', -0.03), 0.100], [at('shinR', -0.03), 0.100], [at('shinL', -0.2), 0.092], [at('shinR', -0.2), 0.092],
     ];
     const q = this.body.bones.chest.getWorldQuaternion(new THREE.Quaternion());
     const back = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
@@ -106,7 +107,7 @@ export class Cape {
         for (let r = 0; r < ROWS; r++)
           for (let c = 0; c < COLS; c++) {
             if (r > 0) this.pull((r - 1) * COLS + c, r * COLS + c, this.rest[c], r === 1);
-            if (c > 0 && r > 0) this.pull(r * COLS + c - 1, r * COLS + c, 0.0437 + r * 0.0042, false);
+            if (c > 0 && r > 0) this.pull(r * COLS + c - 1, r * COLS + c, 0.034 + r * 0.0026, false);
           }
         if (it % 2) this.pushOut(balls, back);
       }

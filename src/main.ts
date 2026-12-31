@@ -6,16 +6,17 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { Sound } from './audio';
 import { Controls } from './controls';
 import { Hero, HuskView } from './render/actors';
-import { wardrobe } from './render/bodies';
 import { ChaseCamera } from './render/chaseCamera';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Atmosphere, GRADE } from './render/atmosphere';
 import { mistSea, Particles, spores } from './render/effects';
 import { FOG, installMist, MOON, stoneMaterials, uniforms } from './render/materials';
 import { propMaterials } from './render/props';
-import { bakeSurfaces } from './render/surfaces';
+import { loading, loadSurfaces } from './render/surfaces';
 import { Sky } from './render/sky';
 import { M } from './render/units';
+import { loadModels } from './render/models';
+import { loadPeople } from './render/people';
 import { World } from './render/world';
 import { MAX_HEALTH, SECTOR, TICK_RATE } from './sim/constants';
 import { Game } from './sim/game';
@@ -25,6 +26,15 @@ import './style.css';
 
 const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('view') as HTMLCanvasElement;
+
+// The scans take a moment to arrive; the start screen says how far they are.
+loading.onChange = () => ($('call').textContent = `Loading ${Math.round((loading.done / loading.total) * 100)}%`);
+const scans = loadSurfaces();
+const [surfaces, models, people] = await Promise.all([scans, loadModels(), loadPeople(scans)]).catch((e) => {
+  $('call').textContent = 'The game could not be loaded. Please reload the page.';
+  throw e;
+});
+$('call').textContent = 'Click to play';
 
 const level = createMooncap();
 const game = new Game(level);
@@ -52,21 +62,22 @@ scene.add(moon, moon.target);
 // The lantern on the hero's belt: enough for the next few steps, no more.
 const lantern = new THREE.PointLight(0xff9c50, 0, 10, 1.7);
 scene.add(lantern);
+// A breath of cold light from behind the camera, so that backs are more than a black shape.
+const fill = new THREE.PointLight(0x9fb2cc, 5, 7.5, 1.4);
+scene.add(fill);
 
-const surfaces = bakeSurfaces(renderer);
 const props = propMaterials(stoneMaterials(surfaces), surfaces);
 const sky = new Sky(renderer, scene, props);
 scene.environment = scene.background as THREE.Texture;
 scene.environmentIntensity = 0.7;
-const world = new World(level, game, props);
+const world = new World(level, game, props, models);
 const mist = mistSea();
 const particles = new Particles();
 const drifting = spores();
 scene.add(sky.group, world.group, mist, particles.points, drifting);
 
-const clothes = wardrobe(surfaces);
-const hero = new Hero(game, clothes);
-const husks = game.enemies.map((e) => new HuskView(e, clothes));
+const hero = new Hero(game, people, models);
+const husks = game.enemies.map((e) => new HuskView(e, people, models));
 scene.add(hero.figure.root, hero.cape.mesh, ...husks.map((h) => h.figure.root));
 
 const chase = new ChaseCamera(level, player.yaw);
@@ -298,6 +309,7 @@ function draw(dt: number) {
 
   const eye = chase.camera.position;
   sky.far.position.copy(eye);
+  fill.position.set(eye.x, eye.y + 0.9, eye.z);
   mist.position.set(eye.x, Math.min(0, eye.y - 14), eye.z);
   // Move the shadow in whole texels, so that its edges do not crawl.
   const texel = 34 / 2048;

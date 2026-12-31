@@ -6,7 +6,6 @@ export const BONES = [
   'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR',
 ] as const;
 export type BoneName = (typeof BONES)[number];
-const index = Object.fromEntries(BONES.map((b, i) => [b, i])) as Record<BoneName, number>;
 
 /** Where each joint sits in the rest pose. */
 export const JOINT: Record<BoneName, THREE.Vector3> = (() => {
@@ -34,94 +33,6 @@ const PARENT: Partial<Record<BoneName, BoneName>> = {
   handR: 'foreR', thighL: 'hips', shinL: 'thighL', footL: 'shinL', thighR: 'hips', shinR: 'thighR', footR: 'shinR',
 };
 
-type Weights = [BoneName, number][];
-export interface Ring {
-  /** Centre of the ring in the rest pose. */
-  at: [number, number, number];
-  rx: number;
-  rz: number;
-  bones: Weights;
-}
-
-/** Collects skinned shapes, one mesh per material. */
-export class BodyBuilder {
-  private parts = new Map<THREE.Material, { pos: number[]; col: number[]; si: number[]; sw: number[]; idx: number[]; uv: number[] }>();
-
-  private bucket(m: THREE.Material) {
-    if (!this.parts.has(m)) this.parts.set(m, { pos: [], col: [], si: [], sw: [], idx: [], uv: [] });
-    return this.parts.get(m)!;
-  }
-
-  /** A soft tube through rings; `front` pushes the shape towards +z. */
-  tube(m: THREE.Material, color: number, rings: Ring[], segments = 12, shape?: (angle: number, ring: number) => number) {
-    const b = this.bucket(m);
-    const c = new THREE.Color(color);
-    const base = b.pos.length / 3;
-    rings.forEach((r, j) => {
-      for (let i = 0; i <= segments; i++) {
-        const a = (i / segments) * Math.PI * 2;
-        const k = shape ? shape(a, j) : 1;
-        b.pos.push(r.at[0] + Math.sin(a) * r.rx * k, r.at[1], r.at[2] + Math.cos(a) * r.rz * k);
-        b.col.push(c.r, c.g, c.b);
-        b.uv.push((i / segments) * 3, r.at[1] * 6);
-        this.weigh(b, r.bones);
-      }
-    });
-    const n = segments + 1;
-    const down = rings[rings.length - 1].at[1] < rings[0].at[1];
-    for (let j = 0; j < rings.length - 1; j++)
-      for (let i = 0; i < segments; i++) {
-        const p = base + j * n + i, q = p + n;
-        if (down) b.idx.push(p, q, p + 1, p + 1, q, q + 1);
-        else b.idx.push(p, p + 1, q, p + 1, q + 1, q);
-      }
-  }
-
-  /** A rigid shape, given in the rest pose and fixed to one bone. */
-  rigid(m: THREE.Material, color: number, bone: BoneName, geo: THREE.BufferGeometry, x = 0, y = 0, z = 0) {
-    const b = this.bucket(m);
-    const c = new THREE.Color(color);
-    const base = b.pos.length / 3;
-    const j = JOINT[bone];
-    const p = geo.getAttribute('position');
-    const uv = geo.getAttribute('uv');
-    for (let i = 0; i < p.count; i++) {
-      b.pos.push(p.getX(i) + j.x + x, p.getY(i) + j.y + y, p.getZ(i) + j.z + z);
-      b.col.push(c.r, c.g, c.b);
-      b.uv.push(uv ? uv.getX(i) * 4 : 0, uv ? uv.getY(i) * 3 : 0);
-      this.weigh(b, [[bone, 1]]);
-    }
-    if (geo.index) for (let i = 0; i < geo.index.count; i++) b.idx.push(base + geo.index.getX(i));
-    else for (let i = 0; i < p.count; i++) b.idx.push(base + i);
-  }
-
-  private weigh(b: { si: number[]; sw: number[] }, bones: Weights) {
-    for (let k = 0; k < 4; k++) {
-      b.si.push(bones[k] ? index[bones[k][0]] : 0);
-      b.sw.push(bones[k] ? bones[k][1] : 0);
-    }
-  }
-
-  build(skeleton: THREE.Skeleton): THREE.SkinnedMesh[] {
-    return [...this.parts].map(([material, b]) => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
-      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(b.si, 4));
-      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(b.sw, 4));
-      g.setIndex(b.idx);
-      g.computeVertexNormals();
-      const mesh = new THREE.SkinnedMesh(g, material);
-      mesh.bind(skeleton, new THREE.Matrix4());
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      return mesh;
-    });
-  }
-}
-
 const DOWN = new THREE.Vector3();
 const X = new THREE.Vector3();
 const Z = new THREE.Vector3();
@@ -142,7 +53,7 @@ export class Figure {
   private blendTime = 0.1;
   private q = {} as Record<BoneName, THREE.Quaternion>;
 
-  constructor(build: (b: BodyBuilder) => void) {
+  constructor(dress: (skeleton: THREE.Skeleton) => THREE.SkinnedMesh[]) {
     this.root.add(this.spin);
     this.spin.position.y = 0.72;
     this.spin.add(this.rig);
@@ -161,9 +72,7 @@ export class Figure {
     // Rest matrices are relative to the rig, which is where the meshes live.
     const inverses = BONES.map((n) => new THREE.Matrix4().makeTranslation(JOINT[n].clone().negate()));
     const skeleton = new THREE.Skeleton(BONES.map((n) => this.bones[n]), inverses);
-    const builder = new BodyBuilder();
-    build(builder);
-    this.rig.add(...builder.build(skeleton));
+    this.rig.add(...dress(skeleton));
   }
 
   /** Move towards a pose. A new `key` starts a short blend from the current one. */

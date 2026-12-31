@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Surface, Surfaces } from './surfaces';
 
 /** Shared clock, used by several shaders. */
-export const uniforms = { time: { value: 0 } };
+export const uniforms = { time: { value: 0 }, heroBack: { value: new THREE.Vector3(0, 0, -1) } };
 
 /** Where the moonlight comes from: ahead of the player and out over the abyss. */
 export const MOON = new THREE.Vector3(19, 21, 27).normalize();
@@ -97,41 +97,71 @@ export function stoneMaterials(surfaces: Surfaces): StoneMaterials {
   };
   return {
     rock: make(surfaces.rock, 0xffffff, 0.42, 0.3),
-    brick: make(surfaces.brick, 0xffffff, 0.12, 0.4),
-    path: make(surfaces.path, 0xffffff, 0.12, 0.42),
+    brick: make(surfaces.brick, 0xffffff, 0.12, 0.3),
+    path: make(surfaces.path, 0xffffff, 0.12, 0.33),
   };
 }
 
 /** Grain, stains and dents for single objects, fixed to the object itself. */
-export function weathered<T extends THREE.MeshStandardMaterial>(m: T, s: Surface, o: { scale: number; bump: number; stain?: number; rim?: number }): T {
-  m.customProgramCacheKey = () => 'weathered';
+export function weathered<T extends THREE.MeshStandardMaterial>(m: T, s: Surface, o: { scale: number; bump: number; stain?: number; rim?: number; sheet?: [number, number]; worn?: boolean }): T {
+  // A sheet of moving cloth takes its grain from its own surface, not from where it hangs.
+  m.customProgramCacheKey = () => `weathered${o.sheet ?? ''}${o.worn ?? ''}`;
   m.onBeforeCompile = (p) => {
     Object.assign(p.uniforms, {
       wearCol: { value: s.color }, wearRel: { value: s.relief },
-      wear: { value: new THREE.Vector4(o.scale, o.bump, o.stain ?? 1, o.rim ?? 0) },
+      wear: { value: new THREE.Vector4(o.scale, o.bump, o.stain ?? 1, o.rim ?? 0) }, wearMean: { value: s.mean }, heroBack: uniforms.heroBack,
     });
     p.vertexShader = p.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nvarying vec3 vObjN;')
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvObjN = objectNormal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nvObjN = ${o.sheet ? 'vec3(0.0, 0.0, 1.0)' : 'objectNormal'};`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = ${o.sheet ? `vec3(uv * vec2(${o.sheet.map((x) => x.toFixed(3)).join()}), 0.0)` : 'position'};`);
     p.fragmentShader = p.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vObj; varying vec3 vObjN; uniform mat3 normalMatrix;
-        uniform sampler2D wearCol; uniform sampler2D wearRel; uniform vec4 wear;`)
-      .replace('#include <map_fragment>', `
+        uniform sampler2D wearCol; uniform sampler2D wearRel; uniform vec4 wear; uniform float wearMean;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 wn = normalize(vObjN);
         vec3 tw = pow(abs(wn), vec3(4.0)); tw /= tw.x + tw.y + tw.z;
         vec3 tp = vObj * wear.x;
         vec4 rx = texture2D(wearRel, tp.zy), ry = texture2D(wearRel, tp.xz), rz = texture2D(wearRel, tp.xy);
         vec4 re = rx * tw.x + ry * tw.y + rz * tw.z;
-        float hi = texture2D(wearCol, tp.zy).a * tw.x + texture2D(wearCol, tp.xz).a * tw.y + texture2D(wearCol, tp.xy).a * tw.z;
-        diffuseColor.rgb *= mix(1.0, (0.25 + hi * 1.45) * re.a, wear.z);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * (0.7 + (1.0 - hi) * 0.7), 0.08, 1.0);')
-      .replace('#include <normal_fragment_maps>', `
+        vec4 photo = texture2D(wearCol, tp.zy) * tw.x + texture2D(wearCol, tp.xz) * tw.y + texture2D(wearCol, tp.xy) * tw.z;
+        // The photo keeps its grain and stains, the dye sets the tone.
+        diffuseColor.rgb *= mix(vec3(1.0), photo.rgb * photo.rgb / wearMean * re.a, wear.z);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness * (0.45 + re.b * 0.75), 0.08, 1.0);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec3 dent = vec3(0.0, rx.y * 2.0 - 1.0, rx.x * 2.0 - 1.0) * tw.x + vec3(ry.x * 2.0 - 1.0, 0.0, ry.y * 2.0 - 1.0) * tw.y + vec3(rz.x * 2.0 - 1.0, rz.y * 2.0 - 1.0, 0.0) * tw.z;
         normal = normalize(normal + normalMatrix * dent * wear.y);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += vec3(0.5, 0.6, 0.75) * wear.w * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);`);
+    if (o.worn) {
+      // Small lights cast no shadows, so the body itself decides what they can reach: nothing in front of the hero lights the cloak behind.
+      p.vertexShader = p.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vOut; uniform vec3 heroBack;')
+        .replace('#include <skinnormal_vertex>', `#include <skinnormal_vertex>
+          #ifdef USE_SKINNING
+            vOut = normalMatrix * mat3(skinMatrix) * vec3(position.x, 0.0, position.z);
+          #else
+            vOut = (viewMatrix * vec4(heroBack, 0.0)).xyz;
+          #endif`);
+      p.fragmentShader = p.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vOut;')
+        .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getPointLightInfo( pointLight, geometryPosition, directLight );',
+          'getPointLightInfo( pointLight, geometryPosition, directLight );\n directLight.color *= smoothstep(-0.2, 0.4, dot(normalize(vOut), directLight.direction));'));
+    }
+  };
+  return m;
+}
+
+/** Drains colour from a photographed material. */
+export function drain<T extends THREE.MeshStandardMaterial>(m: T, keep: number, bright: number): T {
+  m.customProgramCacheKey = () => 'drained';
+  m.onBeforeCompile = (s) => {
+    s.uniforms.mood = { value: new THREE.Vector2(keep, bright) };
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 mood;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, mood.x) * mood.y;`);
   };
   return m;
 }

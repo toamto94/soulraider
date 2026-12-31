@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { CLICK, SECTOR } from '../sim/constants';
 import { BLADE_LENGTH, BLADE_PIVOT, CRUMBLE_TICKS, TRAP_TICKS, type Game } from '../sim/game';
 import { ABYSS, DX, DZ, type Level } from '../sim/level';
-import { daggerShape } from './bodies';
 import { mistGate } from './effects';
+import { centred, cliffFace, place, type Models, type Piece } from './models';
 import { fbm, noise, random } from './noise';
-import { brazier, capShape, deadTree, dye, flame, gibbet, merge, mushroomTower, pillar, slabPieces, solid, type PropMaterials } from './props';
+import { brazier, deadTree, dye, flame, gibbet, merge, ruinTower, pillar, slabPieces, solid, type PropMaterials } from './props';
 import { buildTerrain } from './terrain';
 import { M } from './units';
 
@@ -30,8 +30,9 @@ export class World {
   private falling: THREE.Object3D[] = [];
   private cages: THREE.Object3D[] = [];
   private daggers: THREE.InstancedMesh[] = [];
+  private crowds: { z: number; reach: number; near: THREE.InstancedMesh; far: THREE.InstancedMesh | null }[] = [];
 
-  constructor(private level: Level, private game: Game, private m: PropMaterials) {
+  constructor(private level: Level, private game: Game, private m: PropMaterials, private models: Models) {
     this.group.add(buildTerrain(level, m.stone));
     this.buildPillars();
     this.buildTowers();
@@ -47,6 +48,8 @@ export class World {
     this.buildVines();
     this.buildThorns();
     this.scatter();
+    this.buildCliffs();
+    this.buildRelics();
     if (level.exit) {
       const cx = Math.floor(level.exit.x / SECTOR), cz = Math.floor(level.exit.z / SECTOR);
       const gate = mistGate(S, 3.1);
@@ -60,13 +63,12 @@ export class World {
       this.lights.push({ light, lamp: null });
       this.group.add(light);
     }
-    const d = daggerShape();
-    for (const [g, mat] of [[merge([d.blade, d.guard].map(plain)), m.iron], [plain(d.grip), m.iron]] as const) {
-      const mesh = new THREE.InstancedMesh(g.clone().scale(1.5, 1.5, 1.5), mat, 64);
-      mesh.frustumCulled = false;
-      this.daggers.push(mesh);
-      this.group.add(mesh);
-    }
+    // Daggers in flight point along -y.
+    const knife = models.dagger[0];
+    const mesh = new THREE.InstancedMesh(knife.geometry.clone().rotateX(Math.PI).scale(0.95, 0.95, 0.95), knife.material, 64);
+    mesh.frustumCulled = false;
+    this.daggers.push(mesh);
+    this.group.add(mesh);
   }
 
   update(alpha: number, dt: number, time: number, hero: THREE.Vector3) {
@@ -119,6 +121,11 @@ export class World {
     this.cages.forEach((c, i) => c.rotation.set(Math.sin(time * 0.7 + i * 2) * 0.05, Math.sin(time * 0.23 + i) * 0.6, Math.sin(time * 0.9 + i) * 0.06));
     // Flames never burn evenly.
     this.lamps.forEach((l, i) => { if (l.flicker) l.power = l.flicker * (0.84 + noise(time * 7 + i * 9, i, 0) * 0.32); });
+    for (const c of this.crowds) {
+      const d = Math.abs(c.z - hero.z);
+      c.near.visible = d < (c.far ? 10 : c.reach);
+      if (c.far) c.far.visible = !c.near.visible && d < c.reach;
+    }
     this.placeDaggers(alpha);
     this.placeLights(dt, hero);
   }
@@ -263,7 +270,7 @@ export class World {
     ];
     if (level.depth < 60) return;
     for (const [x, z, h, rad] of spots) {
-      const t = mushroomTower(this.m, r, h, rad);
+      const t = ruinTower(this.m, r, h, rad);
       let y = Infinity;
       for (const [a, b] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) y = Math.min(y, level.floorAt((x + a) * SECTOR, (z + b) * SECTOR));
       t.position.set(x * S, y * M - 0.2, z * S);
@@ -310,12 +317,12 @@ export class World {
     for (const side of [-1, 1])
       for (let i = 0; i < 9; i++) {
         const a = (i / 8) * Math.PI;
-        parts.push(new THREE.BoxGeometry(0.42, 0.34, 0.3).rotateZ(a).translate(mid(cx) + Math.cos(a) * 1.08, y - 0.15 + Math.sin(a) * 0.55, mid(cz) + side * (S / 2 + 0.04)));
+        parts.push(new THREE.BoxGeometry(0.42, 0.34, 0.3).rotateZ(a).translate(mid(cx) + Math.cos(a) * 1.08, y - 0.15 + Math.sin(a) * 0.55, mid(cz) + side * (S / 2 - 0.06)));
       }
     for (const side of [-1, 1])
       for (const s of [-1, 1])
         for (let i = 0; i < 6; i++)
-          parts.push(new THREE.BoxGeometry(0.4 + (i % 2) * 0.1, 0.46, 0.28).translate(mid(cx) + s * 1.17, floor * M + 0.22 + i * 0.47, mid(cz) + side * (S / 2 + 0.03)));
+          parts.push(new THREE.BoxGeometry(0.4 + (i % 2) * 0.1, 0.46, 0.28).translate(mid(cx) + s * 1.17, floor * M + 0.22 + i * 0.47, mid(cz) + side * (S / 2 - 0.07)));
     this.group.add(stoneMesh(merge(parts.map(plain)), this.m.stone.brick, 0.95));
   }
 
@@ -389,9 +396,10 @@ export class World {
         const parts = [new THREE.TorusGeometry(0.1, 0.026, 8, 18).translate(0, 0.2, 0), new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8), new THREE.BoxGeometry(0.1, 0.035, 0.03).translate(0.05, -0.15, 0), new THREE.BoxGeometry(0.075, 0.035, 0.03).translate(0.04, -0.08, 0)];
         spin.add(solid(merge(parts.map(plain)), gold));
       } else {
-        const r = random(4);
-        spin.add(solid(capShape(0.17, 0.12, r).cap, new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x3a2a18, emissiveIntensity: 0.6, roughness: 0.4 })));
-        spin.add(solid(new THREE.CylinderGeometry(0.035, 0.06, 0.24, 8).translate(0, -0.1, 0), gold));
+        const relic = place(this.models.dagger.slice(0, 1));
+        relic.scale.setScalar(1.5);
+        relic.position.y = -0.1;
+        spin.add(relic);
       }
       const y = this.level.floorAt(it.x, it.z) * M;
       node.position.set(it.x * M, y, it.z * M);
@@ -508,7 +516,7 @@ export class World {
     if (parts.length) this.group.add(solid(merge(parts.map((p) => tinted(p))), this.m.wood));
   }
 
-  /** Dead grass, thorn bushes, rubble and pale toadstools. */
+  /** Dead grass and thorn bushes. */
   private scatter() {
     const r = random(77);
     const { level } = this;
@@ -548,25 +556,6 @@ export class World {
       }
       return merge(list);
     };
-    const glower = () => {
-      const list: THREE.BufferGeometry[] = [];
-      for (let i = 0; i < 5; i++) {
-        const h = 0.08 + r() * 0.16, x = (r() - 0.5) * 0.32, z = (r() - 0.5) * 0.32, k = 0.035 + r() * 0.05;
-        list.push(tinted(dye(new THREE.CylinderGeometry(0.008, 0.012, h, 4, 1, true).translate(x, h / 2, z), 0x6b6252)));
-        list.push(tinted(dye(new THREE.SphereGeometry(k, 7, 3, 0, 6.3, 0, 1.5).translate(x, h, z), 0x7a6a55)));
-      }
-      return merge(list);
-    };
-    const stone = () => {
-      const g = new THREE.IcosahedronGeometry(0.2, 1);
-      const p = g.getAttribute('position');
-      for (let i = 0; i < p.count; i++) {
-        const k = 0.75 + fbm(p.getX(i) * 6 + 3, p.getY(i) * 6, p.getZ(i) * 6, 2) * 0.6;
-        p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.7, p.getZ(i) * k);
-      }
-      g.computeVertexNormals();
-      return tinted(dye(g, 0x6a665e));
-    };
     const put = (geo: THREE.BufferGeometry, mat: THREE.Material, spots: [number, number, number, number][], shadow: boolean) => {
       // In slices along the level, so that far-away ones are skipped.
       for (let z0 = 0; z0 < level.depth * S; z0 += 24) {
@@ -586,7 +575,7 @@ export class World {
         this.group.add(mesh);
       }
     };
-    const grass: [number, number, number, number][] = [], shrubs: typeof grass = [], glows: typeof grass = [], stones: typeof grass = [];
+    const grass: [number, number, number, number][] = [], shrubs: typeof grass = [];
     for (let cz = 0; cz < level.depth; cz++)
       for (let cx = 0; cx < level.width; cx++) {
         const h = level.baseFloor(cx, cz);
@@ -599,19 +588,141 @@ export class World {
         if (high && r() < 0.75) shrubs.push([...spot(0.1), 0.8 + r() * 1.3]);
         for (const d of wall) {
           // Things gather at the foot of walls, where nobody walks.
-          const along = r(), off = 0.44;
+          const off = 0.44;
           const p = (k: number): [number, number, number] => [mid(cx) + DX[d] * off * S + DZ[d] * (k - 0.5) * S, h * M - 0.02, mid(cz) + DZ[d] * off * S + DX[d] * (k - 0.5) * S];
-          if (r() < 0.5) glows.push([...p(along), 0.9 + r() * 0.9]);
           if (r() < 0.4 && mat !== 'path') shrubs.push([...p(r()), 0.45 + r() * 0.35]);
-          for (let i = 0; i < 2; i++) if (r() < 0.6) stones.push([...p(r()), 0.4 + r() * 0.9]);
         }
-        if (high && r() < 0.35) glows.push([...spot(), 1.2 + r()]);
       }
     put(blade(), this.m.leaf, grass, false);
     put(shrub(), this.m.leaf, shrubs, false);
-    put(glower(), this.m.leaf, glows, false);
-    put(stone(), this.m.wood, stones, false);
   }
+
+  /** Many copies of a scanned piece, in slices along the level: detailed close by, simple further off, then none. */
+  private many(p: Piece, spots: THREE.Matrix4[], reach: number, shadow: boolean) {
+    const size = 12;
+    const slices = new Map<number, THREE.Matrix4[]>();
+    for (const m of spots) {
+      const k = Math.floor(m.elements[14] / size);
+      if (!slices.has(k)) slices.set(k, []);
+      slices.get(k)!.push(m);
+    }
+    for (const [k, list] of slices) {
+      const copy = (q: Piece, casts: boolean) => {
+        const mesh = new THREE.InstancedMesh(q.geometry, q.material, list.length);
+        list.forEach((m, i) => mesh.setMatrixAt(i, m));
+        mesh.castShadow = casts;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+        return mesh;
+      };
+      this.crowds.push({ z: (k + 0.5) * size, reach, near: copy(p, shadow), far: p.low ? copy(p.low, shadow) : null });
+    }
+  }
+
+  /** Scanned rock over the bare walls, boulders along every brink and at the foot of every wall. */
+  private buildCliffs() {
+    const r = random(63);
+    const { level, models } = this;
+    const faces = [cliffFace(models.faceA[0], 0.42), cliffFace(models.faceB[0], 0.5)];
+    const rocks = models.rocks.map((p) => centred(p));
+    // Small stones never need the detailed shape.
+    const rubble = rocks.map((p) => ({ ...p.low! }));
+    const branches = models.branches.map((p) => centred(p, true)), ferns = models.fern.map((p) => centred(p, true));
+    const spots = new Map<Piece, THREE.Matrix4[]>();
+    const o = new THREE.Object3D();
+    const add = (p: Piece, x: number, y: number, z: number, turn: [number, number, number], sx: number, sy = sx, sz = sx) => {
+      o.position.set(x, y, z);
+      o.rotation.set(turn[0], turn[1], turn[2], 'YXZ');
+      o.scale.set(sx, sy, sz);
+      o.updateMatrix();
+      if (!spots.has(p)) spots.set(p, []);
+      spots.get(p)!.push(o.matrix.clone());
+    };
+    const pick = <T>(l: T[]) => l[Math.floor(r() * l.length) % l.length];
+    const height = (cx: number, cz: number) => (level.material(cx, cz) === 'cap' ? ABYSS : level.trapAt(cx, cz)?.height ?? level.baseFloor(cx, cz));
+    for (let cz = 0; cz < level.depth; cz++)
+      for (let cx = 0; cx < level.width; cx++) {
+        const h = height(cx, cz), mat = level.material(cx, cz);
+        if (h <= ABYSS) continue;
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + DX[d], nz = cz + DZ[d];
+          const nh = height(nx, nz), drop = (h - nh) / CLICK;
+          const back = ((d + 2) % 4) as 0;
+          // Points on this side of the sector: `out` metres beyond the edge, `along` it.
+          const at = (out: number, along: number): [number, number] => [mid(cx) + DX[d] * (S / 2 + out) + DZ[d] * along, mid(cz) + DZ[d] * (S / 2 + out) + DX[d] * along];
+          const facing = Math.atan2(DX[d], DZ[d]);
+          const climb = level.hasLadder(cx, cz, back) || level.crackAt(cx, cz, back) !== undefined;
+          if (drop >= 6 && mat !== 'brick' && !climb) {
+            // Cover the wall from its foot (or from the brink down into the mist).
+            const foot = nh <= ABYSS ? h * M - 7 : nh * M;
+            const inset = nh <= ABYSS ? 0.12 : 0.0;
+            for (let y = h * M; y > foot + 0.6; y -= 2.3) {
+              const p = faces[r() < 0.6 ? 1 : 0], box = p.geometry.boundingBox!;
+              const w = box.max.x - box.min.x, t = box.max.y - box.min.y;
+              const sy = Math.min(1.25, (y - foot + 0.5) / t + 0.1), sx = (S * (1.25 + r() * 0.3)) / w;
+              const [x, z] = at(inset - 0.06, (r() - 0.5) * 0.5);
+              add(p, x, y - (t * sy) / 2 + 0.05, z, [0, facing, 0], sx * (r() < 0.5 ? 1 : 1.1), sy, 0.85);
+            }
+          }
+          if (drop >= 3 && mat !== 'brick' && !climb) {
+            // The brink itself: stones flush with the ground, so that the edge can still be judged.
+            for (let i = 0; i < 3; i++) {
+              const p = pick(rocks), box = p.geometry.boundingBox!;
+              const k = 0.24 + r() * 0.22;
+              const [x, z] = at(-0.1 - r() * 0.12, (i - 1 + (r() - 0.5) * 0.7) * 0.66);
+              add(p, x, h * M - box.max.y * k * 0.9 + 0.03 + r() * 0.03, z, [(r() - 0.5) * 0.3, r() * 6.3, (r() - 0.5) * 0.3], k);
+            }
+          }
+          if (drop <= -3 && !level.hasLadder(nx, nz, d as 0) && !level.trapAt(cx, cz) && !level.hasSpikes(cx, cz)) {
+            // The foot of a wall: what has fallen from it, and what grows in its shelter.
+            for (let i = 0; i < 4; i++) if (r() < 0.75) {
+              const big = r() < 0.2;
+              const [x, z] = at(-0.05 - r() * (big ? 0.05 : 0.3), (r() - 0.5) * 1.9);
+              add(pick(big ? rocks : rubble), x, h * M + 0.02, z, [r() * 6.3, r() * 6.3, 0], big ? 0.4 + r() * 0.25 : 0.1 + r() * 0.2);
+            }
+            if (mat !== 'path' && r() < 0.5) { const [x, z] = at(-0.25, (r() - 0.5) * 1.6); add(pick(ferns), x, h * M - 0.02, z, [0, r() * 6.3, 0], 0.7 + r() * 0.5); }
+            if (r() < 0.3) { const [x, z] = at(-0.35, (r() - 0.5) * 1.2); add(pick(branches), x, h * M, z, [0, facing + 1.57 + (r() - 0.5), 0], 0.8 + r() * 0.5); }
+          }
+        }
+        if (cx <= 5 && level.depth >= 60) {
+          // Out of reach: wild ground.
+          for (let i = 0; i < 2; i++) if (r() < 0.55) add(pick(rocks), (cx + r()) * S, h * M - 0.05, (cz + r()) * S, [r() * 0.6, r() * 6.3, 0], 0.5 + r() * 0.9);
+          if (r() < 0.6) add(pick(ferns), (cx + r()) * S, h * M - 0.03, (cz + r()) * S, [0, r() * 6.3, 0], 0.9 + r() * 0.8);
+          if (r() < 0.4) add(pick(branches), (cx + r()) * S, h * M, (cz + r()) * S, [0, r() * 6.3, 0], 1 + r());
+          if (r() < 0.12) add(centredOnce(models.stump[0]), (cx + r()) * S, h * M - 0.1, (cz + r()) * S, [0, r() * 6.3, 0], 0.9 + r() * 0.4);
+          if (r() < 0.12) add(centredOnce(pick([models.trunkA[0], models.trunkB[0]])), (cx + r()) * S, h * M - 0.06, (cz + r()) * S, [0, r() * 6.3, 0.05], 1 + r() * 0.5);
+        }
+      }
+    const pebbles = new Set(rubble);
+    for (const [p, list] of spots) this.many(p, list, pebbles.has(p) || ferns.includes(p) ? 26 : branches.includes(p) ? 34 : faces.includes(p) ? 80 : 60, !pebbles.has(p) && !ferns.includes(p));
+  }
+
+  /** Crowned stone queens watch the way; nobody remembers their names. */
+  private buildRelics() {
+    const { level, models } = this;
+    if (level.depth < 60) return;
+    for (const [x, z, turn, k] of [[5.45, 5.2, 1.9, 1.9], [5.45, 15.4, 1.4, 1.7], [5.4, 31.5, 1.7, 2.0], [5.45, 43.2, 1.5, 1.8], [5.45, 49.6, 1.3, 1.9], [5.4, 58.4, 0.9, 2.2]]) {
+      const y = level.floorAt(x * SECTOR, z * SECTOR);
+      if (y <= ABYSS) continue;
+      const s = place(models.statue);
+      s.scale.setScalar(k);
+      s.position.set(x * S, y * M + 1.15 * k, z * S);
+      s.rotation.y = turn;
+      this.group.add(s);
+    }
+    for (const b of level.beacons) {
+      const pit = place(models.firePit);
+      pit.scale.set(0.95, 0.8, 0.95);
+      pit.position.set(b.x * M, level.floorAt(b.x, b.z) * M + 0.06, b.z * M);
+      this.group.add(pit);
+    }
+  }
+}
+
+const footed = new Map<Piece, Piece>();
+function centredOnce(p: Piece) {
+  if (!footed.has(p)) footed.set(p, centred(p, true));
+  return footed.get(p)!;
 }
 
 /** Strip a geometry to what merging needs, but keep its colours. */

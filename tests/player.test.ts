@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLICK, HANG, JUMP, MAX_HEALTH, SECTOR } from '../src/sim/constants';
+import { CLICK, HANG, JUMP, MAX_HEALTH, RUNUP_TICKS, SECTOR } from '../src/sim/constants';
 import { Level } from '../src/sim/level';
 import { noInput, Player, type Input } from '../src/sim/player';
 import { createTestRoom } from '../src/sim/testRoom';
@@ -81,14 +81,14 @@ describe('jump distances', () => {
       hold(p, { forward: true, action }, 1);
       let ticks = 1;
       while (!p.airborne) hold(p, { forward: true, jump: true, action }, 1), ticks++;
-      expect(ticks).toBeLessThanOrEqual(15);
+      expect(ticks).toBe(RUNUP_TICKS + 1); // 0.4 s of running, then the leap
       const far = SECTOR * (5 + gap);
       expect([gap, until(p, { forward: true, action }, () => p.z > far && p.y >= 0 && !p.airborne, 110)]).toEqual([gap, true]);
     }
   });
 
   it('a short tap on jump while running always jumps after the run-up', () => {
-    for (let at = 14; at < 48; at++) {
+    for (let at = 12; at < 48; at++) {
       const p = new Player(new Level(5, 40));
       p.place(mid(2), 2000, 0);
       hold(p, { forward: true }, at);

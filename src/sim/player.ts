@@ -34,6 +34,8 @@ const QUARTER = Math.PI / 2;
 const DEG = Math.PI / 180;
 /** How far in front of the body a wall still counts as "touching". */
 const REACH = 110;
+/** The same with the arms stretched out in a forward jump. */
+const JUMP_REACH = 240;
 const PULL_UP_TICKS = 34;
 const BLOCK_TICKS = 45;
 const ROLL_TICKS = 20;
@@ -379,7 +381,7 @@ export class Player {
   private tryGrab(handsBefore: number): boolean {
     const dir = this.facing(35);
     if (dir === null) return false;
-    const wall = this.wallAhead(dir);
+    const wall = this.wallAhead(dir, this.state === 'jumpForward' ? JUMP_REACH : REACH);
     if (!wall) return false;
     const hands = this.y + HANG;
     const ground = this.level.floorAt(this.x, this.z);
@@ -632,9 +634,9 @@ export class Player {
   }
 
   /** The sector in front, if the player is close to it and it is higher. */
-  private wallAhead(dir: Dir) {
-    const cx = cellOf(this.x + DX[dir] * (RADIUS + REACH));
-    const cz = cellOf(this.z + DZ[dir] * (RADIUS + REACH));
+  private wallAhead(dir: Dir, reach = REACH) {
+    const cx = cellOf(this.x + DX[dir] * (RADIUS + reach));
+    const cz = cellOf(this.z + DZ[dir] * (RADIUS + reach));
     if (cx === cellOf(this.x) && cz === cellOf(this.z)) return null;
     return this.level.floor(cx, cz) > this.y + AIR_STEP ? { cx, cz } : null;
   }

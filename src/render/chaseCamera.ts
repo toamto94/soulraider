@@ -18,6 +18,8 @@ export class ChaseCamera {
   private lookYaw = 0;
   private lookPitch = 0;
   private ready = false;
+  private jolt = 0;
+  private clock = 0;
 
   constructor(private level: Level, yaw: number) {
     this.yaw = yaw;
@@ -29,6 +31,11 @@ export class ChaseCamera {
     this.lookYaw = this.lookPitch = 0;
     this.ready = false;
     this.distance = DISTANCE;
+  }
+
+  /** A jolt that fades within a second. */
+  shake(power: number) {
+    this.jolt = Math.max(this.jolt, power);
   }
 
   look(dx: number, dy: number) {
@@ -65,6 +72,14 @@ export class ChaseCamera {
 
     this.camera.position.copy(this.target).addScaledVector(dir, this.distance).multiplyScalar(M);
     this.camera.lookAt(this.target.x * M, this.target.y * M, this.target.z * M);
+    this.clock += dt;
+    this.jolt *= Math.exp(-dt * 3.4);
+    if (this.jolt > 0.01) {
+      const j = this.jolt * 0.035, t = this.clock * 38;
+      this.camera.rotateX(Math.sin(t) * j);
+      this.camera.rotateY(Math.sin(t * 1.31 + 2) * j);
+      this.camera.rotateZ(Math.sin(t * 0.83 + 4) * j * 0.8);
+    }
   }
 
   private freeDistance(dir: THREE.Vector3) {

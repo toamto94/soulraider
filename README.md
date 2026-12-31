@@ -15,8 +15,8 @@ npm run build    # one self-contained file: dist/index.html
 
 - `src/sim`: the game logic, with no graphics code. It runs at a fixed 30 ticks per second on a grid of 1024-unit sectors and 256-unit height clicks, so every jump is repeatable. Tuning values are in `constants.ts`.
   `mooncap.ts` is the first level, `game.ts` holds daggers, aiming, traps and doors, `enemy.ts` the Husks.
-- `src/render`: Three.js view of the simulation. Models, textures and animations are generated in code. Feet are placed by the distance travelled, so they never slide.
-- `src/audio.ts`: music and effects, synthesised with WebAudio.
+- `src/render`: Three.js view of the simulation. Models, textures and animations are generated in code; `surfaces.ts` paints the stone, `atmosphere.ts` adds moonbeams, halos and dark corners. Feet are placed by the distance travelled, so they never slide.
+- `src/audio.ts`: music and effects, synthesised with WebAudio. Ambushes, breaking floors and places in the level trigger their own sounds.
 - `src/controls.ts`: keyboard, mouse and gamepad.
 - `tests`: movement rules, foot placement, combat, and a bot that plays the first level to the end.
 

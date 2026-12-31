@@ -2,14 +2,17 @@ import { CLICK, SECTOR, STEP } from './constants';
 import type { EnemySpawn, Level } from './level';
 import { wrapAngle, type Player } from './player';
 
-export type EnemyState = 'idle' | 'chase' | 'attack' | 'stagger' | 'dying';
-export type EnemyEvent = 'notice' | 'swing' | 'hit' | 'die';
+export type EnemyState = 'buried' | 'rising' | 'idle' | 'chase' | 'attack' | 'stagger' | 'dying';
+export type EnemyEvent = 'ambush' | 'notice' | 'swing' | 'hit' | 'die';
 
 const SIGHT = 7.5 * SECTOR;
 const REACH = 640;
 /** Ticks into the attack at which the blow lands. */
 export const STRIKE_TICK = 17;
 export const ATTACK_TICKS = 44;
+/** Ticks it takes to claw its way out of the ground. */
+export const RISE_TICKS = 34;
+const AMBUSH_RANGE = 2.4 * SECTOR;
 
 /** A Husk: a dead soldier overgrown by fungus. Slow, but it does not let go. */
 export class Enemy {
@@ -44,6 +47,10 @@ export class Enemy {
   get alive() {
     return this.state !== 'dying';
   }
+  /** Still under the ground: cannot be seen, hit or aimed at. */
+  get buried() {
+    return this.state === 'buried';
+  }
   /** Radius of the body, and height of the chest above the feet. */
   get radius() {
     return this.brute ? 190 : 150;
@@ -61,7 +68,7 @@ export class Enemy {
     this.health = this.maxHealth;
     this.stagger = 0;
     this.sinceHit = 999;
-    this.set('idle');
+    this.set(s.ambush ? 'buried' : 'idle');
     this.savePrevious();
   }
 
@@ -80,6 +87,17 @@ export class Enemy {
     const off = wrapAngle(wanted - this.yaw);
 
     switch (this.state) {
+      case 'buried':
+        if (player.state !== 'dead' && !player.airborne && level && distance < AMBUSH_RANGE) {
+          this.yaw = wanted;
+          this.set('rising');
+          this.events.push('ambush');
+        }
+        return;
+      case 'rising':
+        this.turn(off, 3);
+        if (this.ticks >= RISE_TICKS) this.set('chase');
+        return;
       case 'idle':
         if (
           player.state !== 'dead' && distance < SIGHT && Math.abs(player.y - this.y) < 7 * CLICK &&
@@ -113,7 +131,7 @@ export class Enemy {
   }
 
   hit(damage: number) {
-    if (!this.alive) return;
+    if (!this.alive || this.buried) return;
     this.health -= damage;
     this.stagger += damage;
     this.sinceHit = 0;

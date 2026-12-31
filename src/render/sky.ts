@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { fbm, noise, random } from './noise';
-import { uniforms } from './materials';
+import { FOG, MOON, uniforms } from './materials';
 import { mushroomTower, type PropMaterials } from './props';
 
-const NEBULA = `
+const CLOUDS = `
   float h(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   float n(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
     return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y),
@@ -11,24 +11,31 @@ const NEBULA = `
   float fbm(vec3 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * n(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
   void main(){
     vec3 d = normalize(vDir);
-    float w = fbm(d * 2.2 + 3.0);
-    float a = fbm(d * 3.1 + w * 1.9);
-    float b = fbm(d * 5.2 - w * 1.6 + 11.0);
-    // A bright band across the sky, like the arm of a galaxy.
-    float band = exp(-pow(dot(d, normalize(vec3(0.55, 0.62, -0.52))) * 2.2 + (w - 0.5) * 1.1, 2.0));
-    vec3 deep = vec3(0.018, 0.010, 0.060);
-    vec3 violet = vec3(0.21, 0.045, 0.42);
-    vec3 pink = vec3(0.62, 0.17, 0.62);
-    float cloud = smoothstep(0.32, 0.78, a) * (0.35 + band * 1.1);
-    vec3 c = deep + violet * cloud + pink * pow(smoothstep(0.45, 0.85, b), 2.0) * band * 0.95;
-    c *= 1.0 - smoothstep(0.5, 0.72, fbm(d * 7.0 + 21.0)) * 0.45 * band; // dust lanes
-    float low = 1.0 - smoothstep(-0.02, 0.42, d.y);
-    c = mix(c, vec3(0.30, 0.075, 0.50), low * 0.62);
-    c = mix(c, vec3(0.055, 0.045, 0.24), smoothstep(0.02, -0.22, d.y));
+    vec3 m = vec3(${MOON.x.toFixed(4)}, ${MOON.y.toFixed(4)}, ${MOON.z.toFixed(4)});
+    float toMoon = max(0.0, dot(d, m));
+    // Torn cloud, stretched towards the horizon.
+    vec3 q = vec3(d.x, d.y * 2.6, d.z) * 1.7;
+    float w = fbm(q * 1.3 + 4.0);
+    float a = fbm(q * 1.9 + w * 1.7);
+    float b = fbm(q * 4.1 - w * 1.3 + 9.0);
+    float cover = smoothstep(0.34, 0.66, a * 0.72 + b * 0.28);
+    float thin = 1.0 - smoothstep(0.30, 0.62, a);
+    vec3 night = mix(vec3(0.0055, 0.0075, 0.0125), vec3(0.012, 0.010, 0.019), b);
+    // The moon itself, with a few dark seas.
+    float disc = smoothstep(0.99925, 0.99950, dot(d, m));
+    vec3 face = vec3(1.0, 0.97, 0.88) * (0.75 + 0.5 * n(d * 95.0)) * 3.2;
+    vec3 c = night + face * disc * (0.25 + thin * 0.75);
+    vec3 cloud = mix(vec3(0.0050, 0.0060, 0.0085), vec3(0.021, 0.025, 0.033), b);
+    // Light creeps through where the cloud is thin.
+    cloud += vec3(0.46, 0.52, 0.60) * (pow(toMoon, 90.0) * 0.55 + pow(toMoon, 14.0) * 0.085) * (1.15 - cover * 0.8) * (0.4 + b);
+    c = mix(c, cloud, cover * (1.0 - disc * 0.35));
+    c += vec3(0.40, 0.45, 0.52) * (pow(toMoon, 260.0) * 0.45 + pow(toMoon, 9.0) * 0.022);
+    float low = 1.0 - smoothstep(-0.05, 0.30, d.y);
+    c = mix(c, vec3(0.0105, 0.0135, 0.0180) * (1.0 + 3.0 * pow(toMoon, 4.0)), low * 0.9);
     gl_FragColor = vec4(c, 1.0);
   }`;
 
-/** Nebula, stars, ranges of misty mountains and far-off mushroom towers. */
+/** Storm clouds before the moon, a few stars, black mountains and far-off towers. */
 export class Sky {
   readonly group = new THREE.Group();
   /** Moves along with the camera, so that it never comes closer. */
@@ -46,7 +53,7 @@ export class Sky {
     const material = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, toneMapped: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vDir;${NEBULA}`,
+      fragmentShader: `varying vec3 vDir;${CLOUDS}`,
     });
     const box = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), material);
     const scene = new THREE.Scene();
@@ -62,7 +69,7 @@ export class Sky {
     const pos: number[] = [], col: number[] = [], size: number[] = [];
     const axis = new THREE.Vector3(0.55, 0.62, -0.52).normalize();
     const v = new THREE.Vector3();
-    while (size.length < 5200) {
+    while (size.length < 1100) {
       v.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1);
       if (v.lengthSq() > 1 || v.y < -0.1) continue;
       v.normalize();
@@ -70,9 +77,9 @@ export class Sky {
       if (r() > 0.3 + Math.exp(-Math.pow(v.dot(axis) * 2.6, 2)) * 0.7) continue;
       pos.push(v.x * 900, v.y * 900, v.z * 900);
       const warm = r();
-      const b = 0.55 + r() * 0.9;
-      col.push((warm > 0.6 ? 1.25 : 0.85) * b, (warm > 0.6 ? 0.78 : 0.85) * b, (warm > 0.8 ? 0.8 : 1.25) * b);
-      size.push(1.1 + Math.pow(r(), 9) * 5.5 + r() * 1.2);
+      const b = 0.10 + r() * 0.35;
+      col.push((warm > 0.6 ? 1.05 : 0.85) * b, 0.92 * b, (warm > 0.6 ? 0.85 : 1.1) * b);
+      size.push(1.1 + Math.pow(r(), 9) * 2.2 + r() * 1.2);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -130,16 +137,18 @@ export class Sky {
     g.computeVertexNormals();
     const nor = g.getAttribute('normal');
     const col = new Float32Array(pos.length);
-    const moon = new THREE.Vector3(24, 27, -13).normalize();
+    const moon = MOON;
+    const dark = new THREE.Color(0.0022, 0.0030, 0.0042), lightC = new THREE.Color(0.030, 0.038, 0.050), fog = new THREE.Color(FOG);
     const v = new THREE.Vector3(), c = new THREE.Color();
     for (let i = 0; i < nor.count; i++) {
       v.fromBufferAttribute(nor, i);
       if (v.y < 0) v.negate();
       const y = pos[i * 3 + 1], d = Math.hypot(pos[i * 3], pos[i * 3 + 2]);
       const lit = Math.max(0, v.dot(moon));
-      c.setRGB(0.008, 0.014, 0.075).lerp(new THREE.Color(0.05, 0.13, 0.52), Math.pow(lit, 1.6) * 0.95);
+      c.copy(dark).lerp(lightC, Math.pow(lit, 1.4));
       const haze = Math.min(1, Math.max(0, (d - near) / (far - near)) * 0.62 + Math.max(0, (-20 - y) / 150) * 0.75);
-      c.lerp(new THREE.Color(0.075, 0.055, 0.30), haze);
+      const ahead = Math.pow(Math.max(0, (pos[i * 3] * moon.x + pos[i * 3 + 2] * moon.z) / d), 4);
+      c.lerp(new THREE.Color().copy(fog).multiplyScalar(0.8 + ahead * 0.9), Math.min(1, haze * 1.15));
       col.set([c.r, c.g, c.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));

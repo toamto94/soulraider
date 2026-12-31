@@ -205,4 +205,39 @@ describe('Mooncap Ledge', () => {
     b.hold({ throw: true }, 20);
     expect(b.game.target).toBe(null);
   });
+
+  it('hidden slabs break under someone who stops, not under a runner', () => {
+    const run = new Bot(false);
+    run.p.place(mid(8), mid(18), 0);
+    run.hold({ forward: true }, 50);
+    expect(run.p.y).toBe(9 * CLICK);
+    const b = new Bot(false);
+    b.p.place(mid(8), mid(19), 0);
+    const seen: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      b.tick();
+      seen.push(...b.game.events.map((e) => e.kind));
+    }
+    expect(seen).toEqual(['trapCrack', 'trapFall']);
+    expect(b.p.y).toBe(4 * CLICK);
+    expect(b.p.health).toBe(1000);
+    b.p.yaw = 0;
+    b.until({ forward: true, action: true }, () => b.p.y === 9 * CLICK && !b.p.airborne, 'climb out');
+  });
+
+  it('buried husks stay unseen until someone comes close', () => {
+    const b = new Bot(true);
+    const husk = b.game.enemies.find((e) => e.spawn.ambush)!;
+    b.p.place(husk.x, husk.z - 2.9 * SECTOR, 0, husk.y);
+    husk.hit(9999);
+    expect(husk.buried).toBe(true);
+    b.p.place(husk.x, husk.z - 1.25 * SECTOR, 0);
+    const seen: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      b.tick();
+      seen.push(...husk.events);
+    }
+    expect(seen[0]).toBe('ambush');
+    expect(husk.state).toBe('chase');
+  });
 });

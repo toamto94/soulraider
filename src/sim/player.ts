@@ -30,6 +30,7 @@ export type State =
 
 export type GameEvent = 'jump' | 'land' | 'hardLand' | 'grab' | 'step' | 'blockMove' | 'beacon' | 'rest' | 'death' | 'hurt';
 
+const STANDING = new Set<State>(['stand', 'walk', 'walkBack', 'stepLeft', 'stepRight', 'land', 'pickUp', 'useSwitch', 'roll', 'crouchJump']);
 const AIRBORNE = new Set<State>(['jumpForward', 'jumpBack', 'jumpLeft', 'jumpRight', 'jumpUp', 'fall']);
 const QUARTER = Math.PI / 2;
 const DEG = Math.PI / 180;
@@ -144,6 +145,12 @@ export class Player {
     };
     this.jumpMemory = pressed.jump ? STRIDE - TAKEOFF_WINDOW + 1 : Math.max(0, this.jumpMemory - 1);
     this.step(input, pressed);
+    // The ground itself can break away under someone who stands still.
+    if (STANDING.has(this.state) && this.level.floorAt(this.x, this.z) < this.y - STEP) {
+      this.vy = 0;
+      this.speed = 0;
+      this.set('fall');
+    }
     this.last = { ...input };
     if (!this.airborne) {
       this.groundY = this.y;

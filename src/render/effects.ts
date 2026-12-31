@@ -69,7 +69,7 @@ export class Particles {
   }
 }
 
-/** Glowing spores that drift around the camera wherever it goes. */
+/** Ash and dust that drift around the camera wherever it goes. */
 export function spores() {
   const n = 420;
   const r = random(3);
@@ -91,7 +91,7 @@ export function spores() {
         float edge = 1.0 - smoothstep(9.0, 15.0, length(q.xz));
         vec4 v = viewMatrix * vec4(q + cameraPosition, 1.0);
         float blink = 0.5 + 0.5 * sin(time * (0.8 + seed) + seed * 90.0);
-        vC = mix(vec3(0.25, 0.9, 0.85), vec3(0.85, 0.35, 1.0), step(0.55, seed)) * edge * (0.25 + blink * 0.9) * smoothstep(0.4, 1.8, -v.z);
+        vC = vec3(0.30, 0.31, 0.32) * edge * (0.12 + blink * 0.25) * smoothstep(0.4, 1.8, -v.z);
         gl_Position = projectionMatrix * v; gl_PointSize = (0.022 + seed * 0.028) * scale / max(0.4, -v.z); }`,
     fragmentShader: 'varying vec3 vC; void main(){ float d = max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0); gl_FragColor = vec4(vC * (pow(d, 2.0) + pow(d, 8.0) * 2.5), 1.0); }',
   }));
@@ -111,7 +111,7 @@ export function mistSea() {
       void main(){ vec2 p = vW.xz * 0.035; float f = fbm(p + vec2(time * 0.02, 0.0) + fbm(p * 1.7 - time * 0.015));
         float d = distance(vW.xz, cameraPosition.xz);
         float a = smoothstep(0.32, 0.78, f) * smoothstep(5.0, 26.0, d) * (1.0 - smoothstep(170.0, 330.0, d)) * 0.62;
-        gl_FragColor = vec4(mix(vec3(0.045, 0.06, 0.30), vec3(0.20, 0.12, 0.52), f), a); }`,
+        gl_FragColor = vec4(mix(vec3(0.0045, 0.0060, 0.0085), vec3(0.020, 0.025, 0.032), f), a); }`,
   });
   const g = new THREE.Group();
   for (const y of [-9, -14, -20]) {
@@ -133,6 +133,6 @@ export function mistGate(w: number, h: number) {
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
       void main(){ vec2 p = vUv * vec2(3.0, 5.0); float t = time * 0.35;
         float f = n(p + vec2(0.0, -t)) * 0.5 + n(p * 2.3 + vec2(t, -t * 1.6)) * 0.3 + n(p * 5.0 - vec2(t, t * 2.0)) * 0.2;
-        gl_FragColor = vec4(mix(vec3(0.35, 0.2, 0.9), vec3(0.9, 0.85, 1.35), f) * (0.5 + f), 0.55 + f * 0.45); }`,
+        gl_FragColor = vec4(mix(vec3(0.03, 0.04, 0.055), vec3(0.34, 0.39, 0.46), f) * (0.4 + f), 0.55 + f * 0.45); }`,
   }));
 }

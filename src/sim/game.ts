@@ -1,6 +1,6 @@
 import { CLICK, SECTOR, STEP } from './constants';
 import { Enemy } from './enemy';
-import { ABYSS, DX, DZ, type Blade, type Item, type Level, type Switch } from './level';
+import { DX, DZ, type Blade, type Item, type Level, type Switch } from './level';
 import { Player, USE_TICKS, PICKUP_TICKS, wrapAngle, type Input, type State } from './player';
 
 /** Ticks from one throw to the next; the hands alternate. */
@@ -12,7 +12,9 @@ const DAGGER_DAMAGE = 100;
 const DAGGER_LIFE = 34;
 const AIM_RANGE = 8.5 * SECTOR;
 const RESPAWN_TICKS = 95;
-export const CRUMBLE_TICKS = 24;
+export const CRUMBLE_TICKS = 45;
+/** A hidden slab holds just long enough for someone who keeps running. */
+export const TRAP_TICKS = 21;
 
 const CAN_THROW = new Set<State>([
   'stand', 'run', 'walk', 'walkBack', 'stepLeft', 'stepRight', 'hopBack', 'land',
@@ -37,7 +39,7 @@ export interface Dagger {
 export interface WorldEvent {
   kind:
     | 'throw' | 'daggerWall' | 'daggerFlesh' | 'lever' | 'keyTurn' | 'doorOpen' | 'key' | 'relic'
-    | 'crumble' | 'bladeHit' | 'locked' | 'complete' | 'respawn';
+    | 'crumble' | 'trapCrack' | 'trapFall' | 'bladeHit' | 'locked' | 'complete' | 'respawn';
   x: number;
   y: number;
   z: number;
@@ -78,7 +80,7 @@ export class Game {
     return this.level.items.filter((i) => i.kind === 'relic');
   }
   get inCombat() {
-    return this.enemies.some((e) => e.alive && e.state !== 'idle');
+    return this.enemies.some((e) => e.alive && !e.buried && e.state !== 'idle');
   }
 
   tick(input: Input) {
@@ -90,7 +92,7 @@ export class Game {
 
     for (const e of this.enemies) {
       e.tick(p);
-      if (e.alive) this.separate(e);
+      if (e.alive && !e.buried) this.separate(e);
     }
     this.throwing(input);
     this.flyDaggers();
@@ -166,7 +168,7 @@ export class Game {
     let best: Enemy | null = null;
     let bestScore = Infinity;
     for (const e of this.enemies) {
-      if (!e.alive) continue;
+      if (!e.alive || e.buried) continue;
       const dx = e.x - p.x;
       const dz = e.z - p.z;
       const d = Math.hypot(dx, dz);
@@ -225,7 +227,7 @@ export class Game {
         d.y += d.vy / steps;
         d.z += d.vz / steps;
         for (const e of this.enemies) {
-          if (!e.alive || Math.hypot(e.x - d.x, e.z - d.z) > e.radius + 40) continue;
+          if (!e.alive || e.buried || Math.hypot(e.x - d.x, e.z - d.z) > e.radius + 40) continue;
           if (d.y < e.y || d.y > e.y + e.chest + 330) continue;
           e.hit(DAGGER_DAMAGE);
           if (!e.alive) this.kills++;
@@ -313,10 +315,12 @@ export class Game {
       if (c.ticks < 0) {
         if (!on || p.airborne || Math.abs(p.y - c.height) > CLICK) continue;
         c.ticks = 0;
-        this.emit('crumble', p.x, c.height, p.z);
+        this.emit(c.hidden ? 'trapCrack' : 'crumble', p.x, c.height, p.z);
       }
       c.ticks++;
-      if (c.ticks === CRUMBLE_TICKS) this.level.setFloor(c.cx, c.cz, ABYSS);
+      if (c.ticks !== (c.hidden ? TRAP_TICKS : CRUMBLE_TICKS)) continue;
+      this.level.setFloor(c.cx, c.cz, c.bottom);
+      if (c.hidden) this.emit('trapFall', (c.cx + 0.5) * SECTOR, c.height, (c.cz + 0.5) * SECTOR);
     }
   }
 

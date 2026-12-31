@@ -57,11 +57,15 @@ export interface Blade {
   offset: number;
 }
 
-/** A rotten cap that drops shortly after someone stands on it. */
+/** Ground that gives way shortly after someone steps on it. */
 export interface Crumble {
   cx: number;
   cz: number;
   height: number;
+  /** What lies below once it has fallen. */
+  bottom: number;
+  /** A slab in the floor that looks almost like its neighbours. */
+  hidden: boolean;
   /** Ticks since it was first stepped on, or -1. */
   ticks: number;
 }
@@ -71,6 +75,16 @@ export interface EnemySpawn {
   z: number;
   dir: Dir;
   brute?: boolean;
+  /** Lies buried until the player comes close. */
+  ambush?: boolean;
+}
+
+/** A sound out of the dark, heard once when the player first gets here. */
+export interface Cue {
+  x: number;
+  z: number;
+  radius: number;
+  sound: 'whisper' | 'scream' | 'chains' | 'horn' | 'breath';
 }
 
 export interface Hint {
@@ -114,6 +128,7 @@ export class Level {
   crumbles: Crumble[] = [];
   spawns: EnemySpawn[] = [];
   hints: Hint[] = [];
+  cues: Cue[] = [];
   /** Wall torches: position, height above the floor, and the wall they hang on. */
   torches: { x: number; z: number; dir: Dir }[] = [];
   /** Reaching this spot finishes the level. */
@@ -169,7 +184,14 @@ export class Level {
   }
 
   addCrumble(cx: number, cz: number) {
-    this.crumbles.push({ cx, cz, height: this.baseFloor(cx, cz), ticks: -1 });
+    this.crumbles.push({ cx, cz, height: this.baseFloor(cx, cz), bottom: ABYSS, hidden: false, ticks: -1 });
+  }
+  /** A slab that breaks away into a pit; `clicks` is the height of its bottom. */
+  addTrap(cx: number, cz: number, clicks: number) {
+    this.crumbles.push({ cx, cz, height: this.baseFloor(cx, cz), bottom: clicks * CLICK, hidden: true, ticks: -1 });
+  }
+  trapAt(cx: number, cz: number) {
+    return this.crumbles.find((c) => c.hidden && c.cx === cx && c.cz === cz);
   }
 
   /** True when nothing solid is between two points. */

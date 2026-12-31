@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Enemy } from '../sim/enemy';
+import { RISE_TICKS, type Enemy } from '../sim/enemy';
 import type { Game } from '../sim/game';
 import { ABYSS } from '../sim/level';
 import { wrapAngle } from '../sim/player';
@@ -33,11 +33,7 @@ export class Hero {
 
   constructor(private game: Game, w: Wardrobe) {
     this.figure = new Figure((b) => assassin(b, w));
-    this.cape = new Cape(this.figure, w.cloth.clone());
-    const cm = this.cape.mesh.material as THREE.MeshStandardMaterial;
-    cm.side = THREE.DoubleSide;
-    cm.onBeforeCompile = w.cloth.onBeforeCompile;
-    cm.customProgramCacheKey = w.cloth.customProgramCacheKey;
+    this.cape = new Cape(this.figure, w.cape);
     this.y = game.player.y;
     const d = daggerShape();
     for (const hand of ['handL', 'handR'] as const) {
@@ -120,10 +116,11 @@ export class HuskView {
     const dead = e.state === 'dying';
     this.gone = dead ? this.gone + dt : 0;
     // The body sinks into the moss after a while.
-    root.visible = this.gone < 6 && near;
+    root.visible = this.gone < 6 && near && !e.buried;
     if (!root.visible) return;
     root.position.set(mix(e.prevX, e.x, alpha), mix(e.prevY, e.y, alpha), mix(e.prevZ, e.z, alpha)).multiplyScalar(M);
     root.position.y -= Math.max(0, this.gone - 3.5) * 0.18;
+    if (e.state === 'rising') root.position.y -= 1.75 * Math.pow(1 - Math.min(1, (e.ticks + alpha) / (RISE_TICKS * 0.8)), 1.6);
     root.rotation.y = e.prevYaw + wrapAngle(e.yaw - e.prevYaw) * alpha;
     const walked = (mix(e.prevTravelled, e.travelled, alpha) * M) / root.scale.x;
     const move = huskMove(e, e.ticks + alpha, walked, time);

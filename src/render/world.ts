@@ -1,38 +1,41 @@
 import * as THREE from 'three';
 import { CLICK, SECTOR } from '../sim/constants';
-import { BLADE_LENGTH, BLADE_PIVOT, CRUMBLE_TICKS, type Game } from '../sim/game';
+import { BLADE_LENGTH, BLADE_PIVOT, CRUMBLE_TICKS, TRAP_TICKS, type Game } from '../sim/game';
 import { ABYSS, DX, DZ, type Level } from '../sim/level';
 import { daggerShape } from './bodies';
 import { mistGate } from './effects';
-import { fbm, random } from './noise';
-import { brazier, capPlatform, capShape, dye, flame, merge, mushroomTower, solid, type PropMaterials } from './props';
+import { fbm, noise, random } from './noise';
+import { brazier, capShape, deadTree, dye, flame, gibbet, merge, mushroomTower, pillar, slabPieces, solid, type PropMaterials } from './props';
 import { buildTerrain } from './terrain';
 import { M } from './units';
 
 const S = SECTOR * M;
 const mid = (c: number) => (c + 0.5) * S;
 
-interface Lamp { pos: THREE.Vector3; color: THREE.Color; power: number; reach: number }
+interface Lamp { pos: THREE.Vector3; color: THREE.Color; power: number; reach: number; flicker?: number }
 
 /** Everything in the level that is not alive. */
 export class World {
   readonly group = new THREE.Group();
   /** Places that give off light; the nearest ones get a real light source. */
   private lamps: Lamp[] = [];
-  private lights: { light: THREE.PointLight; lamp: Lamp | null }[] = [];
+  readonly lights: { light: THREE.PointLight; lamp: Lamp | null }[] = [];
   private fires: { flame: ReturnType<typeof flame>; lamp: Lamp; glow: number }[] = [];
   private blocks: THREE.Object3D[] = [];
   private doors: THREE.Object3D[] = [];
   private blades: THREE.Object3D[] = [];
   private items: { node: THREE.Object3D; lamp: Lamp }[] = [];
   private levers: (THREE.Object3D | null)[] = [];
-  private caps: THREE.Object3D[] = [];
+  /** Ground that can fall, in the order of the level's list. */
+  private falling: THREE.Object3D[] = [];
+  private cages: THREE.Object3D[] = [];
   private daggers: THREE.InstancedMesh[] = [];
 
   constructor(private level: Level, private game: Game, private m: PropMaterials) {
     this.group.add(buildTerrain(level, m.stone));
-    this.buildCaps();
+    this.buildPillars();
     this.buildTowers();
+    this.buildDead();
     this.buildFires();
     this.buildTorches();
     this.buildDoors();
@@ -50,9 +53,9 @@ export class World {
       gate.position.set(mid(cx), level.floor(cx, cz) * M, cz * S + 0.35);
       this.group.add(gate);
       this.lintel(cx, cz, level.floor(cx, cz), 3);
-      this.lamps.push({ pos: new THREE.Vector3(mid(cx), level.floor(cx, cz) * M + 1.5, cz * S - 0.9), color: new THREE.Color(0x9f8cff), power: 14, reach: 11 });
+      this.lamps.push({ pos: new THREE.Vector3(mid(cx), level.floor(cx, cz) * M + 1.5, cz * S - 0.9), color: new THREE.Color(0x9fb0c8), power: 7, reach: 11 });
     }
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 12, 1.7);
       this.lights.push({ light, lamp: null });
       this.group.add(light);
@@ -81,28 +84,41 @@ export class World {
       const flick = 0.86 + Math.sin(time * 11 + i) * 0.07 + Math.sin(time * 17.3 + i * 2) * 0.07;
       f.flame.visible = f.glow > 0.02;
       f.flame.material.uniforms.power.value = f.glow;
-      f.lamp.power = 34 * f.glow * flick;
+      f.lamp.power = 30 * f.glow * flick;
     });
     level.items.forEach((it, i) => {
       const { node, lamp } = this.items[i];
       node.visible = !it.taken;
       node.children[0].rotation.y = time * 1.1;
       node.children[0].position.y = 0.55 + Math.sin(time * 1.8 + i) * 0.06;
-      lamp.power = it.taken ? 0 : 5;
+      lamp.power = it.taken ? 0 : 2.2;
     });
     level.switches.forEach((s, i) => {
       const lever = this.levers[i];
       if (lever) lever.rotation.x += ((s.used ? 0.85 : -0.7) - lever.rotation.x) * (1 - Math.exp(-dt * 9));
     });
     level.crumbles.forEach((c, i) => {
-      const cap = this.caps[i];
+      const node = this.falling[i];
       const t = c.ticks < 0 ? -1 : c.ticks + alpha;
-      const k = Math.max(0, t - CRUMBLE_TICKS) / 30;
-      const shake = t > 0 && k === 0 ? 0.02 : 0;
-      cap.position.set(mid(c.cx) + Math.sin(time * 70) * shake, c.height * M - k * k * 9 - (t > 0 ? Math.min(0.06, t * 0.004) : 0), mid(c.cz) + Math.cos(time * 63) * shake);
-      cap.rotation.set(Math.sin(time * 40) * shake + k * 0.7, cap.rotation.y, k * 0.4);
-      cap.visible = k < 3;
+      const k = Math.max(0, t - (c.hidden ? TRAP_TICKS : CRUMBLE_TICKS)) / 30;
+      const shake = t > 0 && k === 0 ? 0.016 : 0;
+      node.visible = k < 3;
+      if (c.hidden) {
+        // Every piece tips over on its own.
+        node.children.forEach((n, j) => {
+          const late = Math.max(0, k - (j * 7 % 9) * 0.022);
+          const h = n.userData.home as THREE.Vector3;
+          n.position.set(h.x, h.y - late * late * 9 - (t > 0 ? 0.012 * ((j * 5) % 4) : 0) + Math.sin(time * 55 + j) * shake * 0.6, h.z);
+          n.rotation.set(late * (1.5 - (j % 4)), 0, late * (((j * 3) % 5) - 2));
+        });
+        return;
+      }
+      node.position.set(mid(c.cx) + Math.sin(time * 70) * shake, c.height * M - k * k * 9 - (t > 0 ? Math.min(0.08, t * 0.002) : 0), mid(c.cz) + Math.cos(time * 63) * shake);
+      node.rotation.set(Math.sin(time * 40) * shake * 0.4 + k * 0.22, 0, k * 0.13);
     });
+    this.cages.forEach((c, i) => c.rotation.set(Math.sin(time * 0.7 + i * 2) * 0.05, Math.sin(time * 0.23 + i) * 0.6, Math.sin(time * 0.9 + i) * 0.06));
+    // Flames never burn evenly.
+    this.lamps.forEach((l, i) => { if (l.flicker) l.power = l.flicker * (0.84 + noise(time * 7 + i * 9, i, 0) * 0.32); });
     this.placeDaggers(alpha);
     this.placeLights(dt, hero);
   }
@@ -133,6 +149,8 @@ export class World {
       .filter((l) => l.power > 0.05)
       .map((l) => ({ l, d: l.pos.distanceTo(hero) }))
       .filter((x) => x.d < 30)
+      // Strong flames win over faint ones that are a little closer.
+      .map((x) => ({ l: x.l, d: x.d / Math.sqrt(x.l.flicker ?? x.l.power) }))
       .sort((a, b) => a.d - b.d)
       .slice(0, this.lights.length)
       .map((x) => x.l);
@@ -154,21 +172,83 @@ export class World {
 
   // --- Building ----------------------------------------------------------------
 
-  private buildCaps() {
+  private buildPillars() {
     const r = random(21);
     const { level } = this;
-    const rotten = (cx: number, cz: number) => level.crumbles.some((c) => c.cx === cx && c.cz === cz);
     for (let cz = 0; cz < level.depth; cz++)
       for (let cx = 0; cx < level.width; cx++) {
-        if (level.material(cx, cz) !== 'cap' || rotten(cx, cz)) continue;
-        const g = capPlatform(this.m, r, false);
+        if (level.material(cx, cz) !== 'cap' || level.crumbles.some((c) => c.cx === cx && c.cz === cz)) continue;
+        const g = solid(pillar(r), this.m.stone.rock);
         g.position.set(mid(cx), level.baseFloor(cx, cz) * M, mid(cz));
         this.group.add(g);
       }
-    for (let i = 0; i < level.crumbles.length; i++) {
-      const g = capPlatform(this.m, r, true);
-      this.caps.push(g);
+    for (const c of level.crumbles) {
+      const g = new THREE.Group();
+      if (c.hidden) {
+        // Slightly darker and lower than the rest: a hint for sharp eyes.
+        for (const p of slabPieces(S, r)) {
+          const n = stoneMesh(p.geo, this.m.stone.path, 0.66);
+          n.userData.home = new THREE.Vector3(mid(c.cx) + p.x, c.height * M - 0.125, mid(c.cz) + p.z);
+          n.position.copy(n.userData.home);
+          g.add(n);
+        }
+        const bones: THREE.BufferGeometry[] = [];
+        for (let i = 0; i < 9; i++) bones.push(dye(new THREE.CylinderGeometry(0.018, 0.024, 0.2 + r() * 0.3, 5).rotateZ(1.57).rotateY(r() * 6).translate((r() - 0.5) * 1.4, 0.04, (r() - 0.5) * 1.4), 0x8c8068));
+        for (let i = 0; i < 3; i++) bones.push(dye(new THREE.SphereGeometry(0.1, 10, 8).scale(0.85, 0.95, 1.1).translate((r() - 0.5) * 1.3, 0.08, (r() - 0.5) * 1.3), 0x968a70));
+        const heap = solid(merge(bones), this.m.wood);
+        heap.position.set(mid(c.cx), c.bottom * M, mid(c.cz));
+        this.group.add(heap);
+      } else {
+        // Broken masonry: courses with gaps between them.
+        let y = 0;
+        for (let i = 0; i < 9; i++) {
+          const h = 0.42 + r() * 0.5, w = 1.94 - (i ? 0.12 + r() * 0.3 : 0);
+          const b = new THREE.BoxGeometry(w, h - 0.05, w, 5, 2, 5).toNonIndexed();
+          const p = b.getAttribute('position');
+          for (let j = 0; j < p.count; j++) {
+            const f = 1 + (fbm(p.getX(j) * 1.7 + i * 5, p.getY(j) * 2 + i, p.getZ(j) * 1.7, 3) - 0.5) * (i ? 0.3 : 0.1);
+            p.setXYZ(j, p.getX(j) * f, p.getY(j), p.getZ(j) * f);
+          }
+          b.computeVertexNormals();
+          const n = stoneMesh(plain(b), this.m.stone.brick, 0.75);
+          n.position.set(i ? (r() - 0.5) * 0.2 : 0, y - h / 2, i ? (r() - 0.5) * 0.2 : 0);
+          n.rotation.y = i ? (r() - 0.5) * 0.25 : 0;
+          y -= h;
+          g.add(n);
+        }
+        const foot = solid(pillar(r), this.m.stone.rock);
+        foot.scale.set(0.8, 1, 0.8);
+        foot.position.y = y;
+        g.add(foot);
+      }
+      this.falling.push(g);
       this.group.add(g);
+    }
+  }
+
+  /** Dead trees and hanging cages: this place has been given up. */
+  private buildDead() {
+    const { level } = this;
+    if (level.depth < 60) return;
+    const r = random(53);
+    const kinds = [0, 1, 2].map(() => deadTree(r, 3.4 + r() * 1.6));
+    const trees: [number, number, number][] = [
+      [5.3, 4.2, 1.1], [4.7, 12.4, 1.3], [5.2, 17.8, 1.0], [11.75, 6.2, 0.8], [3.8, 29, 1.5], [5.2, 34.6, 1.1], [6.25, 41.75, 0.7], [4.4, 40.2, 1.3],
+      [5.3, 46.2, 1.0], [4.2, 51.5, 1.4], [18.6, 46.7, 0.85], [18.7, 24.3, 0.9], [12.7, 56.7, 0.85], [5.1, 57, 1.1], [12.7, 43.3, 0.75],
+    ];
+    trees.forEach(([x, z, k], i) => {
+      const t = solid(kinds[i % 3], this.m.wood);
+      t.position.set(x * S, level.floorAt(x * SECTOR, z * SECTOR) * M - 0.05, z * S);
+      t.rotation.y = r() * 6.3;
+      t.scale.setScalar(k);
+      this.group.add(t);
+    });
+    for (const [x, z, turn] of [[12.75, 18.4, 2.6], [12.75, 40.8, 2.9], [6.2, 52.3, 0.4], [6.2, 9.7, 0.3]]) {
+      const { node, cage } = gibbet(this.m);
+      node.position.set(x * S, level.floorAt(x * SECTOR, z * SECTOR) * M - 0.05, z * S);
+      node.rotation.y = turn;
+      this.cages.push(cage);
+      this.group.add(node);
     }
   }
 
@@ -188,7 +268,6 @@ export class World {
       for (const [a, b] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) y = Math.min(y, level.floorAt((x + a) * SECTOR, (z + b) * SECTOR));
       t.position.set(x * S, y * M - 0.2, z * S);
       this.group.add(t);
-      this.lamps.push({ pos: new THREE.Vector3(x * S + rad * 1.6, y * M + h * 0.55, z * S), color: new THREE.Color(0xff9348), power: 9, reach: 9 });
     }
   }
 
@@ -201,7 +280,7 @@ export class World {
       f.position.y = 0.62;
       g.add(f);
       this.group.add(g);
-      const lamp: Lamp = { pos: new THREE.Vector3(b.x * M, y + 1.35, b.z * M), color: new THREE.Color(0xff8436), power: 0, reach: 15 };
+      const lamp: Lamp = { pos: new THREE.Vector3(b.x * M, y + 1.35, b.z * M), color: new THREE.Color(0xff9446), power: 0, reach: 15 };
       this.lamps.push(lamp);
       this.fires.push({ flame: f, lamp, glow: 0 });
     }
@@ -219,7 +298,7 @@ export class World {
       f.position.set(0, 0.26, 0.22);
       g.add(f);
       this.group.add(g);
-      this.lamps.push({ pos: g.position.clone().add(new THREE.Vector3(-DX[t.dir] * 0.5, 0.55, -DZ[t.dir] * 0.5)), color: new THREE.Color(0xff8436), power: 11, reach: 10 });
+      this.lamps.push({ pos: g.position.clone().add(new THREE.Vector3(-DX[t.dir] * 0.5, 0.55, -DZ[t.dir] * 0.5)), color: new THREE.Color(0xff9446), power: 13, flicker: 13, reach: 11 });
     }
   }
 
@@ -276,7 +355,7 @@ export class World {
       g.add(solid(merge(parts.map(plain)), this.m.iron));
       this.blades.push(g);
       this.group.add(g);
-      const beam = solid(dye(new THREE.BoxGeometry(S * 3.3, 0.26, 0.26), 0x33241c), this.m.wood);
+      const beam = solid(dye(new THREE.BoxGeometry(S * 3.3, 0.26, 0.26), 0x3b3129), this.m.wood);
       beam.position.copy(g.position);
       this.group.add(beam);
     }
@@ -290,20 +369,10 @@ export class World {
       for (const y of [-1, 1]) for (const [w, d, x, z] of [[S * 0.98, 0.2, 0, 1], [S * 0.98, 0.2, 0, -1], [0.2, S * 0.98, 1, 0], [0.2, S * 0.98, -1, 0]])
         parts.push(new THREE.BoxGeometry(w, 0.22, d).translate(x * (e - 0.08), y * (S * 0.492 - 0.11), z * (e - 0.08)));
       const g = new THREE.Group();
-      const body = dye(merge(parts.map(plain)), 0x807aa0);
-      const bp = body.getAttribute('position'), bc = body.getAttribute('color');
-      for (let i = 0; i < bp.count; i++) {
-        // Stains and moss, so that it looks as old as the rest.
-        const [x, y, z] = [bp.getX(i), bp.getY(i), bp.getZ(i)];
-        const k = 0.45 + fbm(x * 2.6, y * 2.6, z * 2.6, 4) * 1.1;
-        const moss = Math.max(0, fbm(x * 1.4 + 5, y * 1.4, z * 1.4, 3) - 0.5) * 3;
-        bc.setXYZ(i, bc.getX(i) * k * (1 - moss * 0.6), bc.getY(i) * k * (1 + moss * 0.5), bc.getZ(i) * k * (1 - moss * 0.3));
-      }
-      g.add(solid(body, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })));
-      const signs: THREE.BufferGeometry[] = [];
-      for (let i = 0; i < 4; i++) signs.push(dye(new THREE.TorusGeometry(0.36, 0.022, 5, 24).translate(0, 0, S * 0.47).rotateY((i * Math.PI) / 2), 0x5fe0d0, 1.1),
-        dye(new THREE.CircleGeometry(0.12, 12).translate(0, 0, S * 0.472).rotateY((i * Math.PI) / 2), 0x5fe0d0, 1.1));
-      g.add(new THREE.Mesh(merge(signs.map((s) => tinted(s))), this.m.glow));
+      g.add(solid(dye(merge(parts.map(plain)), 0x6f695f), this.m.block));
+      const rings: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 4; i++) rings.push(new THREE.TorusGeometry(0.2, 0.032, 7, 22).rotateX(0.18).translate(0, -0.12, S * 0.485).rotateY((i * Math.PI) / 2), new THREE.BoxGeometry(0.16, 0.16, 0.09).translate(0, 0.1, S * 0.475).rotateY((i * Math.PI) / 2));
+      g.add(solid(merge(rings.map(plain)), this.m.iron));
       g.position.set(b.x * M, this.level.baseFloor(b.cx, b.cz) * M + S / 2, b.z * M);
       this.blocks.push(g);
       this.group.add(g);
@@ -315,19 +384,19 @@ export class World {
       const node = new THREE.Group();
       const spin = new THREE.Group();
       node.add(spin);
-      const gold = new THREE.MeshStandardMaterial({ color: 0xe6b34a, metalness: 0.85, roughness: 0.25, emissive: 0x6b3c08, emissiveIntensity: 0.9 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xa88445, metalness: 0.9, roughness: 0.35, emissive: 0x3a2408, emissiveIntensity: 0.6 });
       if (it.kind === 'key') {
         const parts = [new THREE.TorusGeometry(0.1, 0.026, 8, 18).translate(0, 0.2, 0), new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8), new THREE.BoxGeometry(0.1, 0.035, 0.03).translate(0.05, -0.15, 0), new THREE.BoxGeometry(0.075, 0.035, 0.03).translate(0.04, -0.08, 0)];
         spin.add(solid(merge(parts.map(plain)), gold));
       } else {
         const r = random(4);
-        spin.add(solid(capShape(0.17, 0.12, r).cap, new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x7a2cff, emissiveIntensity: 0.7, roughness: 0.3 })));
+        spin.add(solid(capShape(0.17, 0.12, r).cap, new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x3a2a18, emissiveIntensity: 0.6, roughness: 0.4 })));
         spin.add(solid(new THREE.CylinderGeometry(0.035, 0.06, 0.24, 8).translate(0, -0.1, 0), gold));
       }
       const y = this.level.floorAt(it.x, it.z) * M;
       node.position.set(it.x * M, y, it.z * M);
       this.group.add(node);
-      const lamp: Lamp = { pos: new THREE.Vector3(it.x * M, y + 0.9, it.z * M), color: new THREE.Color(it.kind === 'key' ? 0xffc35a : 0xb06bff), power: 5, reach: 6 };
+      const lamp: Lamp = { pos: new THREE.Vector3(it.x * M, y + 0.9, it.z * M), color: new THREE.Color(it.kind === 'key' ? 0xffc35a : 0xd9c39a), power: 2.2, reach: 6 };
       this.lamps.push(lamp);
       this.items.push({ node, lamp });
     }
@@ -342,7 +411,7 @@ export class World {
       const plate = [new THREE.BoxGeometry(0.34, 0.6, 0.08), new THREE.TorusGeometry(0.13, 0.03, 6, 16).translate(0, 0, 0.05)];
       g.add(solid(merge(plate.map(plain)), this.m.iron));
       if (s.key) {
-        g.add(new THREE.Mesh(merge([dye(new THREE.CircleGeometry(0.045, 12).translate(0, 0.03, 0.1), 0xffb347, 1.6), dye(new THREE.BoxGeometry(0.03, 0.1, 0.002).translate(0, -0.04, 0.1), 0xffb347, 1.6)].map((x) => tinted(x))), this.m.glow));
+        g.add(new THREE.Mesh(merge([dye(new THREE.CircleGeometry(0.045, 12).translate(0, 0.03, 0.1), 0xffa040, 0.7), dye(new THREE.BoxGeometry(0.03, 0.1, 0.002).translate(0, -0.04, 0.1), 0xffa040, 0.7)].map((x) => tinted(x))), this.m.glow));
         this.levers.push(null);
       } else {
         const lever = new THREE.Group();
@@ -352,7 +421,7 @@ export class World {
         this.levers.push(lever);
       }
       this.group.add(g);
-      this.lamps.push({ pos: g.position.clone().add(new THREE.Vector3(-DX[s.dir] * 0.6, 0.6, -DZ[s.dir] * 0.6)), color: new THREE.Color(0xffa552), power: 5, reach: 6 });
+      this.lamps.push({ pos: g.position.clone().add(new THREE.Vector3(-DX[s.dir] * 0.6, 0.6, -DZ[s.dir] * 0.6)), color: new THREE.Color(0xff9a50), power: 3.5, reach: 6 });
     }
   }
 
@@ -396,18 +465,18 @@ export class World {
         const pts: THREE.Vector3[] = [];
         for (let y = lo; y <= hi + 0.05; y += 0.35)
           pts.push(face.clone().addScaledVector(side, x0 + Math.sin(y * 1.3 + ph) * 0.13).addScaledVector(out, 0.02 + Math.sin(y * 2.1 + ph) * 0.03).setY(y));
-        tubes.push(dye(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 0.028 + r() * 0.02, 5), k % 2 ? 0x2d4a38 : 0x3d3630));
+        tubes.push(dye(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 0.028 + r() * 0.02, 5), k % 2 ? 0x2e2a1c : 0x3a3027));
         for (let y = lo + 0.2; y < hi; y += 0.075) {
           const leaf = new THREE.CircleGeometry(0.045 + r() * 0.03, 7).scale(0.6, 1.25, 1).rotateX(-0.5 + r()).rotateY(Math.atan2(out.x, out.z) + (r() - 0.5) * 1.5).rotateZ(r() - 0.5);
           const p = face.clone().addScaledVector(side, x0 + Math.sin(y * 1.3 + ph) * 0.13 + (r() - 0.5) * 0.18).addScaledVector(out, 0.06);
-          leaves.push(dye(leaf.translate(p.x, y, p.z), r() > 0.75 ? 0x9a2f56 : r() > 0.5 ? 0x2f8a6a : 0x1f5a4a));
+          leaves.push(dye(leaf.translate(p.x, y, p.z), r() > 0.75 ? 0x4a3420 : r() > 0.5 ? 0x34401f : 0x232c17));
         }
       }
     }
     if (tubes.length) this.group.add(solid(merge(tubes.map((t) => tinted(t))), this.m.wood), solid(merge(leaves.map((t) => tinted(t))), this.m.leaf));
     // Cracks for hanging, if the level has any.
     for (const c of this.level.allCracks()) {
-      const g = solid(dye(new THREE.BoxGeometry(S, 0.07, 0.09), 0x8d88a5), this.m.wood);
+      const g = solid(dye(new THREE.BoxGeometry(S, 0.07, 0.09), 0x8a8478), this.m.wood);
       g.position.set(mid(c.cx) - DX[c.dir] * S * 0.5, c.y * M - 0.035, mid(c.cz) - DZ[c.dir] * S * 0.5);
       g.rotation.y = (c.dir * Math.PI) / 2;
       this.group.add(g);
@@ -428,33 +497,33 @@ export class World {
           const col = new Float32Array(p.count * 3);
           for (let j = 0; j < p.count; j++) {
             const t = p.getY(j) / h;
-            p.setX(j, p.getX(j) + t * t * 0.18);
-            col.set([0.05 + t * 0.55, 0.03 + t * 0.03, 0.08 + t * 0.14], j * 3);
+            p.setX(j, p.getX(j) + t * t * 0.1);
+            col.set([0.10 + t * 0.16, 0.075 + t * 0.09, 0.06 + t * 0.05], j * 3);
           }
           g.setAttribute('color', new THREE.BufferAttribute(col, 3));
           g.rotateX((r() - 0.5) * 0.6).rotateY(r() * 6.3).translate((cx + r()) * S, level.baseFloor(cx, cz) * M - 0.05, (cz + r()) * S);
           parts.push(g);
         }
       }
-    if (parts.length) this.group.add(solid(merge(parts.map((p) => tinted(p))), this.m.cap));
+    if (parts.length) this.group.add(solid(merge(parts.map((p) => tinted(p))), this.m.wood));
   }
 
-  /** Grass, shrubs, rubble and small glowing mushrooms. */
+  /** Dead grass, thorn bushes, rubble and pale toadstools. */
   private scatter() {
     const r = random(77);
     const { level } = this;
     const blade = () => {
       const list: THREE.BufferGeometry[] = [];
       for (let i = 0; i < 7; i++) {
-        const h = 0.1 + r() * 0.17;
-        const g = new THREE.PlaneGeometry(0.022, h, 1, 2).translate(0, h / 2, 0);
+        const h = 0.12 + r() * 0.3;
+        const g = new THREE.PlaneGeometry(0.013, h, 1, 2).translate(0, h / 2, 0);
         const p = g.getAttribute('position');
         const col = new Float32Array(p.count * 3);
         for (let j = 0; j < p.count; j++) {
           const t = p.getY(j) / h;
           p.setX(j, p.getX(j) * (1 - t * 0.9));
-          p.setZ(j, t * t * 0.07);
-          col.set([0.03 + t * 0.09, 0.12 + t * 0.3, 0.1 + t * 0.2], j * 3);
+          p.setZ(j, t * t * 0.16);
+          col.set([0.022 + t * 0.125, 0.020 + t * 0.105, 0.012 + t * 0.055], j * 3);
         }
         g.setAttribute('color', new THREE.BufferAttribute(col, 3));
         list.push(tinted(g.rotateY(r() * 6.3).translate((r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.3)));
@@ -463,10 +532,19 @@ export class World {
     };
     const shrub = () => {
       const list: THREE.BufferGeometry[] = [];
-      for (let i = 0; i < 80; i++) {
-        const a = r() * 6.3, e = r() * 1.5, d = 0.25 + r() * 0.5;
-        const g = new THREE.PlaneGeometry(0.1 + r() * 0.05, 0.08 + r() * 0.05).rotateX(r() * 6).rotateY(r() * 6);
-        list.push(tinted(dye(g.translate(Math.cos(a) * Math.cos(e) * d, 0.12 + Math.sin(e) * d * 0.9, Math.sin(a) * Math.cos(e) * d), r() > 0.5 ? 0x7a1b3a : r() > 0.4 ? 0x431433 : 0xa8384a)));
+      for (let i = 0; i < 10; i++) {
+        // A bent twig with a few side shoots.
+        let at = new THREE.Vector3((r() - 0.5) * 0.25, 0, (r() - 0.5) * 0.25);
+        const a = r() * 6.3;
+        const d = new THREE.Vector3(Math.sin(a) * 0.8, 0.7 + r() * 0.7, Math.cos(a) * 0.8).normalize();
+        for (let k = 0; k < 4; k++) {
+          const l = 0.2 * (1.2 - k * 0.2), w = 0.011 * (1 - k * 0.2);
+          const add = (dir: THREE.Vector3, len: number, thick: number) => list.push(tinted(dye(new THREE.CylinderGeometry(thick * 0.55, thick, len, 3, 1, true).translate(0, len / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir)).translate(at.x, at.y, at.z), 0x2f2620)));
+          add(d, l, w);
+          at = at.clone().addScaledVector(d, l);
+          add(new THREE.Vector3(r() - 0.5, r() * 0.7, r() - 0.5).normalize(), 0.09, w * 0.6);
+          d.add(new THREE.Vector3((r() - 0.5) * 0.7, (r() - 0.6) * 0.6, (r() - 0.5) * 0.7)).normalize();
+        }
       }
       return merge(list);
     };
@@ -474,8 +552,8 @@ export class World {
       const list: THREE.BufferGeometry[] = [];
       for (let i = 0; i < 5; i++) {
         const h = 0.08 + r() * 0.16, x = (r() - 0.5) * 0.32, z = (r() - 0.5) * 0.32, k = 0.035 + r() * 0.05;
-        list.push(tinted(dye(new THREE.CylinderGeometry(0.008, 0.012, h, 4, 1, true).translate(x, h / 2, z), 0x4f7f9f)));
-        list.push(tinted(dye(new THREE.SphereGeometry(k, 7, 3, 0, 6.3, 0, 1.5).translate(x, h, z), 0x17c4b4, 1.0)));
+        list.push(tinted(dye(new THREE.CylinderGeometry(0.008, 0.012, h, 4, 1, true).translate(x, h / 2, z), 0x6b6252)));
+        list.push(tinted(dye(new THREE.SphereGeometry(k, 7, 3, 0, 6.3, 0, 1.5).translate(x, h, z), 0x7a6a55)));
       }
       return merge(list);
     };
@@ -487,7 +565,7 @@ export class World {
         p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.7, p.getZ(i) * k);
       }
       g.computeVertexNormals();
-      return tinted(dye(g, 0x4a4c62));
+      return tinted(dye(g, 0x6a665e));
     };
     const put = (geo: THREE.BufferGeometry, mat: THREE.Material, spots: [number, number, number, number][], shadow: boolean) => {
       // In slices along the level, so that far-away ones are skipped.
@@ -513,7 +591,7 @@ export class World {
       for (let cx = 0; cx < level.width; cx++) {
         const h = level.baseFloor(cx, cz);
         const mat = level.material(cx, cz);
-        if (h <= ABYSS || mat === 'cap' || mat === 'brick' || level.hasSpikes(cx, cz)) continue;
+        if (h <= ABYSS || level.trapAt(cx, cz) || mat === 'cap' || mat === 'brick' || level.hasSpikes(cx, cz)) continue;
         const high = cx <= 5;
         const spot = (margin = 0.06): [number, number, number] => [(cx + margin + r() * (1 - margin * 2)) * S, h * M - 0.02, (cz + margin + r() * (1 - margin * 2)) * S];
         const wall = [0, 1, 2, 3].filter((d) => level.baseFloor(cx + DX[d], cz + DZ[d]) > h + 3 * CLICK);
@@ -531,10 +609,8 @@ export class World {
       }
     put(blade(), this.m.leaf, grass, false);
     put(shrub(), this.m.leaf, shrubs, false);
-    put(glower(), this.m.glow, glows, false);
+    put(glower(), this.m.leaf, glows, false);
     put(stone(), this.m.wood, stones, false);
-    // Bigger clusters light their surroundings.
-    glows.forEach((g, i) => { if (i % 5 === 0) this.lamps.push({ pos: new THREE.Vector3(g[0], g[1] + 0.5, g[2]), color: new THREE.Color(0x37e0d8), power: 2.6, reach: 5 }); });
   }
 }
 

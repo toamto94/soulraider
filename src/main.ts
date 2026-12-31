@@ -8,9 +8,12 @@ import { Controls } from './controls';
 import { Hero, HuskView } from './render/actors';
 import { wardrobe } from './render/bodies';
 import { ChaseCamera } from './render/chaseCamera';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { Atmosphere, GRADE } from './render/atmosphere';
 import { mistSea, Particles, spores } from './render/effects';
-import { installMist, stoneMaterials, uniforms } from './render/materials';
+import { FOG, installMist, MOON, stoneMaterials, uniforms } from './render/materials';
 import { propMaterials } from './render/props';
+import { bakeSurfaces } from './render/surfaces';
 import { Sky } from './render/sky';
 import { M } from './render/units';
 import { World } from './render/world';
@@ -33,42 +36,47 @@ const sound = new Sound();
 installMist();
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.2;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.9;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x33206f, 1, 150);
-scene.add(new THREE.HemisphereLight(0x6f68d6, 0x0f3a40, 1.25));
-const moon = new THREE.DirectionalLight(0xa6d2ff, 3.3);
+scene.fog = new THREE.Fog(FOG, 1, 85);
+scene.add(new THREE.HemisphereLight(0x5f6b7c, 0x1c1814, 0.42));
+const moon = new THREE.DirectionalLight(0xa9bcd8, 2.3);
 moon.castShadow = true;
 moon.shadow.mapSize.set(2048, 2048);
-Object.assign(moon.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 80 });
+Object.assign(moon.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 90 });
 moon.shadow.normalBias = 0.05;
 moon.shadow.bias = -0.0004;
 scene.add(moon, moon.target);
-// A violet glow from the nebula behind, so that shapes read from every side.
-const nebula = new THREE.DirectionalLight(0xa24dff, 0.85);
-nebula.position.set(-6, 5, 10);
-scene.add(nebula);
+// The lantern on the hero's belt: enough for the next few steps, no more.
+const lantern = new THREE.PointLight(0xff9c50, 0, 10, 1.7);
+scene.add(lantern);
 
-const props = propMaterials(stoneMaterials());
+const surfaces = bakeSurfaces(renderer);
+const props = propMaterials(stoneMaterials(surfaces), surfaces);
 const sky = new Sky(renderer, scene, props);
+scene.environment = scene.background as THREE.Texture;
+scene.environmentIntensity = 0.7;
 const world = new World(level, game, props);
 const mist = mistSea();
 const particles = new Particles();
 const drifting = spores();
 scene.add(sky.group, world.group, mist, particles.points, drifting);
 
-const clothes = wardrobe();
+const clothes = wardrobe(surfaces);
 const hero = new Hero(game, clothes);
 const husks = game.enemies.map((e) => new HuskView(e, clothes));
 scene.add(hero.figure.root, hero.cape.mesh, ...husks.map((h) => h.figure.root));
 
 const chase = new ChaseCamera(level, player.yaw);
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }));
 composer.addPass(new RenderPass(scene, chase.camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.55, 0.82));
+composer.addPass(new Atmosphere(chase.camera, moon, [lantern, ...world.lights.map((l) => l.light)]));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.2, 0.5, 0.95));
 composer.addPass(new OutputPass());
+const grade = new ShaderPass(GRADE);
+composer.addPass(grade);
 
 // The resolution adapts, so that slower machines keep a steady frame rate.
 let quality = Math.min(devicePixelRatio, 1.75);
@@ -134,12 +142,14 @@ function say(text: string, big = false) {
 
 const heard = (x: number, y: number, z: number, range = 11) =>
   Math.pow(Math.max(0, 1 - Math.hypot(x - player.x, y - player.y, z - player.z) / (range * SECTOR)), 1.6);
-const RED = 0x8f1022;
+const RED = 0x3d0508;
+const DUST = 0x24211d;
+const heardCues = new Set<object>();
 
 function react() {
   const { x, y, z } = player;
   const [px, py, pz] = [x * M, y * M, z * M];
-  const dust = (n: number, speed: number) => particles.burst(px, py + 0.05, pz, n, { color: 0x39405a, solid: 0.35, size: 0.34, speed, up: 0.25, life: 0.7, spread: 0.2 });
+  const dust = (n: number, speed: number) => particles.burst(px, py + 0.05, pz, n, { color: DUST, solid: 0.35, size: 0.34, speed, up: 0.25, life: 0.7, spread: 0.2 });
   for (const e of player.events) {
     if (e === 'jump' || e === 'grab') sound.play(e);
     if (e === 'jump' ) dust(4, 0.7);
@@ -158,14 +168,16 @@ function react() {
       case 'daggerWall': sound.play('daggerWall', near); particles.burst(...at, 9, { color: 0xffc98a, bright: 2.4, size: 0.05, speed: 3, life: 0.28, fall: 6 }); break;
       case 'daggerFlesh':
         sound.play('daggerFlesh', near);
-        particles.burst(...at, 10, { color: 0x4be0c8, bright: 1.3, size: 0.1, speed: 2.2, up: 0.5, life: 0.7, fall: 3 });
-        particles.burst(...at, 6, { color: 0x2b1a33, solid: 0.7, size: 0.28, speed: 1, life: 0.6 });
+        particles.burst(...at, 10, { color: 0x2a0709, solid: 0.7, size: 0.09, speed: 2.2, up: 0.5, life: 0.7, fall: 3 });
+        particles.burst(...at, 6, { color: 0x16100e, solid: 0.7, size: 0.28, speed: 1, life: 0.6 });
         break;
+      case 'trapCrack': sound.play('trapCrack'); chase.shake(0.25); particles.burst(px, py + 0.05, pz, 14, { color: DUST, solid: 0.5, size: 0.4, speed: 1.4, up: 0.3, life: 1, spread: 0.8 }); break;
+      case 'trapFall': sound.play('trapFall'); chase.shake(1); particles.burst(...at, 34, { color: DUST, solid: 0.6, size: 0.8, speed: 1.8, up: 0.8, life: 1.9, spread: 1 }); break;
       case 'lever': sound.play('lever'); break;
       case 'keyTurn': sound.play('lever'); break;
       case 'doorOpen': sound.play('gate', Math.max(0.35, near)); say('A gate opens'); break;
       case 'key': sound.play('key'); say('You found a rusted key'); break;
-      case 'relic': sound.play('relic'); say('Secret found', true); particles.burst(...at, 40, { color: 0xb06bff, bright: 2, size: 0.07, speed: 2, up: 1.4, life: 1.4 }); break;
+      case 'relic': sound.play('relic'); say('Secret found', true); particles.burst(...at, 40, { color: 0xc9c2ae, bright: 1, size: 0.07, speed: 2, up: 1.4, life: 1.4 }); break;
       case 'locked': sound.play('locked'); say('Locked. It needs a key.'); break;
       case 'respawn': chase.snap(player.yaw); hero.cape.reset(); document.body.classList.remove('dead'); break;
       case 'complete': finish(); break;
@@ -174,21 +186,31 @@ function react() {
   for (const h of game.enemies)
     for (const e of h.events) {
       const near = heard(h.x, h.y, h.z);
+      if (e === 'ambush') {
+        sound.play('ambush');
+        chase.shake(1);
+        particles.burst(h.x * M, h.y * M + 0.1, h.z * M, 40, { color: DUST, solid: 0.7, size: 0.5, speed: 2.4, up: 1.6, life: 1.3, fall: 4, spread: 0.5 });
+      }
       if (e === 'notice') sound.play('huskNotice', near);
       if (e === 'swing') sound.play('huskSwing', near);
       if (e === 'hit') sound.play('huskHurt', near);
       if (e === 'die') {
         sound.play('huskDie', near);
-        particles.burst(h.x * M, (h.y + h.chest) * M, h.z * M, 46, { color: 0x49e6d0, bright: 1.5, size: 0.09, speed: 2.2, up: 0.9, life: 1.8, spread: 0.4 });
-        particles.burst(h.x * M, (h.y + h.chest) * M, h.z * M, 16, { color: 0x34204a, solid: 0.5, size: 0.6, speed: 1, up: 0.4, life: 1.4, spread: 0.3 });
+        particles.burst(h.x * M, (h.y + h.chest) * M, h.z * M, 36, { color: 0x4a4438, solid: 0.3, size: 0.07, speed: 2.2, up: 0.9, life: 1.8, spread: 0.4 });
+        particles.burst(h.x * M, (h.y + h.chest) * M, h.z * M, 16, { color: 0x1a1714, solid: 0.5, size: 0.6, speed: 1, up: 0.4, life: 1.4, spread: 0.3 });
       }
+    }
+  for (const c of level.cues)
+    if (!heardCues.has(c) && Math.hypot(c.x - x, c.z - z) < c.radius && Math.abs(level.floorAt(c.x, c.z) - y) < 4 * 256) {
+      heardCues.add(c);
+      sound.play(c.sound, 1);
     }
   for (const b of level.blades) {
     // A swoosh each time the blade passes the middle.
     if (Math.sign(game.bladeAngle(b)) !== Math.sign(game.bladeAngle(b, game.time - 1))) sound.play('blade', heard(b.x, y, b.z, 5));
   }
 }
-hero.onStep = () => sound.play('step', player.state === 'run' ? 0.9 : 0.4);
+hero.onStep = () => sound.play('step', player.state === 'run' ? 1 : 0.35);
 
 function flash() {
   const f = $('hurt');
@@ -280,11 +302,17 @@ function draw(dt: number) {
   // Move the shadow in whole texels, so that its edges do not crawl.
   const texel = 34 / 2048;
   moon.target.position.set(Math.round(hero.at.x / texel) * texel, Math.round(hero.at.y / texel) * texel, Math.round((hero.at.z + 4) / texel) * texel);
-  moon.position.copy(moon.target.position).add(new THREE.Vector3(24, 27, -13));
+  moon.position.copy(moon.target.position).add(MOON.clone().multiplyScalar(42));
+
+  const flick = 0.88 + Math.sin(clock * 9.1) * 0.05 + Math.sin(clock * 14.7 + 1) * 0.07;
+  const side = hero.figure.root.rotation.y;
+  lantern.intensity = 3.4 * flick;
+  lantern.position.set(hero.at.x + Math.sin(side) * 0.55 + Math.cos(side) * 0.4, hero.at.y + 1.05, hero.at.z + Math.cos(side) * 0.55 - Math.sin(side) * 0.4);
+  grade.uniforms.time.value = clock;
 
   let fire = 99;
   for (const b of level.beacons) if (b.lit) fire = Math.min(fire, hero.at.distanceTo(new THREE.Vector3(b.x * M, level.floorAt(b.x, b.z) * M, b.z * M)));
-  sound.update(dt, game.inCombat && player.state !== 'dead', fire);
+  sound.update(dt, game.inCombat && player.state !== 'dead', fire, player.health / MAX_HEALTH);
   composer.render(dt);
   showHud(dt);
 }

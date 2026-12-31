@@ -48,6 +48,7 @@ export function createMooncap(): Level {
   l.rect(6, 26, 7, 33, 19);
   l.rect(11, 26, 12, 33, 19);
   l.paint(6, 25, 12, 33, 'brick');
+  l.addTrap(8, 19, 4);
   const gate = l.addDoor(9, 25, 0, 10);
   l.spawns.push({ x: mid(9), z: mid(22), dir: 2 });
 
@@ -76,7 +77,7 @@ export function createMooncap(): Level {
   l.paint(8, 34, 9, 36, 'path');
   l.beacons.push({ x: mid(11), z: mid(34), lit: false });
   l.spawns.push({ x: mid(7), z: mid(40), dir: 2 });
-  l.spawns.push({ x: mid(11), z: mid(40), dir: 2 });
+  l.spawns.push({ x: mid(10), z: mid(40), dir: 2, ambush: true });
 
   // 6. The village square.
   l.rect(6, 42, 12, 50, 23);
@@ -85,12 +86,12 @@ export function createMooncap(): Level {
   l.addLadder(9, 42, 0);
   l.beacons.push({ x: mid(7), z: mid(43), lit: false });
   l.spawns.push({ x: mid(9), z: mid(47), dir: 2 });
-  l.spawns.push({ x: mid(11), z: mid(49), dir: 3 });
+  l.spawns.push({ x: mid(11), z: mid(48), dir: 3, ambush: true });
   l.addBlock(7, 45);
   l.rect(6, 49, 6, 49, 32); // Secret: needs the block.
   l.items.push({ kind: 'relic', x: mid(6), z: mid(49), taken: false });
 
-  // The key: out over rotten caps, back over sound ones.
+  // The key: out over cracked pillars, back over sound ones.
   for (const [x, z, h] of [[14, 45, 23], [16, 45, 23], [19, 48, 21], [17, 48, 20], [15, 48, 20], [13, 48, 20]]) {
     l.rect(x, z, x, z, h);
     l.paint(x, z, x, z, 'cap');
@@ -99,6 +100,8 @@ export function createMooncap(): Level {
   l.addCrumble(16, 45);
   l.rect(18, 44, 20, 46, 23);
   l.items.push({ kind: 'key', x: mid(19), z: mid(45), taken: false });
+
+  l.addTrap(9, 46, 17);
 
   // 7. The locked gate, the last guard and the mist.
   l.rect(6, 51, 12, 51, 33);
@@ -110,6 +113,7 @@ export function createMooncap(): Level {
   l.rect(8, 56, 10, 57, 24);
   l.paint(7, 52, 11, 57, 'path');
   l.spawns.push({ x: mid(9), z: mid(55), dir: 2, brute: true });
+  l.spawns.push({ x: mid(7), z: mid(53), dir: 1, ambush: true });
   l.rect(6, 58, 12, 58, 34);
   l.rect(9, 58, 9, 58, 24);
   l.paint(6, 58, 12, 58, 'brick');
@@ -117,6 +121,13 @@ export function createMooncap(): Level {
   l.rect(6, 59, 12, 63, 36);
   l.exit = { x: mid(9), z: mid(58) };
 
+  l.cues.push(
+    { x: mid(8), z: mid(12), radius: 1400, sound: 'scream' },
+    { x: mid(9), z: mid(24), radius: 1300, sound: 'chains' },
+    { x: mid(9), z: mid(29), radius: 900, sound: 'breath' },
+    { x: mid(8), z: mid(44), radius: 1300, sound: 'whisper' },
+    { x: mid(9), z: mid(52), radius: 900, sound: 'horn' },
+  );
   l.hints.push(
     { x: mid(8), z: mid(3), radius: 1500, text: 'W A S D to move, Shift to walk. Touch the brazier to rest.' },
     { x: mid(8), z: mid(8), radius: 1500, text: 'Hold W and press Space to leap the gap.' },
@@ -130,7 +141,7 @@ export function createMooncap(): Level {
     { x: mid(8), z: mid(41), radius: 1100, text: 'Hold E and W to climb the vines.' },
     { x: mid(7), z: mid(44), radius: 900, text: 'Hold E at the block, then W or S to move it.' },
     { x: mid(10), z: mid(50), radius: 1100, text: 'Locked. The key glints out over the abyss.' },
-    { x: mid(12), z: mid(45), radius: 1000, text: 'Rotten caps will not hold you for long.' },
+    { x: mid(12), z: mid(45), radius: 1000, text: 'Cracked pillars will not hold you for long.' },
   );
   return l;
 }

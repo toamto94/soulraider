@@ -1,4 +1,4 @@
-import { ATTACK_TICKS, STRIKE_TICK, type Enemy } from '../sim/enemy';
+import { ATTACK_TICKS, RISE_TICKS, STRIKE_TICK, type Enemy } from '../sim/enemy';
 import { legs } from './heroAnimation';
 import { BODY, clamp01, ease, hipFor, makePose, type Pose, type PoseSpec } from './pose';
 
@@ -19,6 +19,17 @@ export function huskMove(e: Enemy, t: number, walked: number, time: number): { k
         hip: { y: 0.72, lean: 0.12, tilt: 0.05 * b }, spine: [0.3 + b * 0.03, 0, 0.05 * b], chest: [0.2, 0, 0], head: [0.25, Math.sin(time * 0.4 + seed) * 0.3, 0.15],
         footL: [0.14, G, 0.06, 0], footR: [-0.13, G, -0.08, 0], armL: [0.45, 0.1, 0.2], armR: [0.3 + b * 0.04, 0.12, 0.15],
       };
+      break;
+    }
+    case 'buried':
+    case 'rising': {
+      // Arms first, then the rest heaves itself out.
+      const k = ease(t / RISE_TICKS), claw = Math.sin(t * 0.55);
+      s = {
+        hip: { y: lerp(0.5, 0.72, k), lean: lerp(0.75, 0.15, k), tilt: 0.12 * claw * (1 - k) }, spine: [lerp(0.5, 0.25, k), 0.15 * claw * (1 - k), 0], chest: [lerp(0.3, 0.15, k), 0, 0], head: [lerp(-0.9, -0.2, k), 0.2 * claw * (1 - k), 0.1],
+        footL: [0.14, G, lerp(-0.1, 0.1, k), 0], footR: [-0.14, G, -0.1, 0.3 * (1 - k)], armL: [lerp(2.7 + claw * 0.35, 0.6, k), 0.35, lerp(0.35, 0.5, k)], armR: [lerp(2.6 - claw * 0.35, 0.4, k), 0.35, lerp(0.3, 0.4, k)],
+      };
+      blend = 0.05;
       break;
     }
     case 'chase': {

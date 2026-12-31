@@ -24,7 +24,7 @@ export function buildTerrain(level: Level, materials: StoneMaterials): THREE.Gro
     Record<(typeof kinds)[number], { pos: number[]; nor: number[]; col: number[] }>;
 
   const doors = new Map(level.doors.map((d) => [`${d.cx},${d.cz}`, d.openHeight]));
-  const height = (cx: number, cz: number) => doors.get(`${cx},${cz}`) ?? level.baseFloor(cx, cz);
+  const height = (cx: number, cz: number) => doors.get(`${cx},${cz}`) ?? level.trapAt(cx, cz)?.bottom ?? level.baseFloor(cx, cz);
   const isCap = (cx: number, cz: number) => level.material(cx, cz) === 'cap';
   const solid = (cx: number, cz: number) => height(cx, cz) > ABYSS && !isCap(cx, cz);
 

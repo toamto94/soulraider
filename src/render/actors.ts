@@ -109,7 +109,7 @@ export class HuskView {
   constructor(readonly enemy: Enemy, people: People, models: Models) {
     this.figure = new Figure((s) => people.dress(enemy.brute ? 'brute' : 'husk', s));
     armHusk(this.figure, models, enemy.brute);
-    this.figure.root.scale.setScalar(enemy.brute ? 1.3 : 1.06);
+    this.figure.root.scale.setScalar(enemy.boss ? 1.65 : enemy.brute ? 1.3 : 1.06);
   }
 
   update(alpha: number, dt: number, time: number, near: boolean) {

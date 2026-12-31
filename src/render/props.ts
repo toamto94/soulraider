@@ -151,8 +151,8 @@ export function slabPieces(size: number, rand: () => number) {
   return list;
 }
 
-/** A dead tree: bare limbs that fork until they are twigs. */
-export function deadTree(rand: () => number, high: number) {
+/** A dead tree: bare limbs that fork until they are twigs, none of them lower than `clear`. */
+export function deadTree(rand: () => number, high: number, clear = 0) {
   const parts: THREE.BufferGeometry[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const grow = (from: THREE.Vector3, dir: THREE.Vector3, len: number, thick: number, depth: number) => {
@@ -173,7 +173,7 @@ export function deadTree(rand: () => number, high: number) {
       g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d)).translate(at.x, at.y, at.z);
       parts.push(dye(g, depth < 2 ? 0x4a3f35 : 0x352d27));
       at = at.clone().addScaledVector(d, l);
-      if (depth < 3 && (i > 0 || depth > 0)) {
+      if (depth < 3 && (i > 0 || depth > 0) && at.y > clear) {
         const forks = depth === 0 ? 2 : 1;
         for (let f = 0; f < forks; f++) {
           const side = new THREE.Vector3(rand() - 0.5, rand() * 0.45, rand() - 0.5).normalize();

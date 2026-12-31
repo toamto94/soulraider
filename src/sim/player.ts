@@ -709,8 +709,33 @@ export class Player {
   private move(step: number) {
     const dx = Math.sin(this.moveYaw) * this.speed;
     const dz = Math.cos(this.moveYaw) * this.speed;
+    const wasX = this.x;
+    const wasZ = this.z;
     this.x = this.slide(this.x, dx, (x) => this.solid(x, this.z, step));
     this.z = this.slide(this.z, dz, (z) => this.solid(this.x, z, step));
+    this.roundObstacles(wasX, wasZ, step);
+  }
+
+  /** Slide around rocks and trees; where that is not possible, stop. */
+  private roundObstacles(wasX: number, wasZ: number, step: number) {
+    const o = this.level.obstacleAt(this.x, this.y, this.z, RADIUS);
+    if (!o) return;
+    const d = Math.hypot(this.x - o.x, this.z - o.z) || 1;
+    const min = o.r + RADIUS;
+    // Someone who is already inside (after a fall) is eased out instead of thrown.
+    const out = Math.min(min, Math.max(d, Math.hypot(wasX - o.x, wasZ - o.z)) + 35);
+    const x = o.x + ((this.x - o.x) / d) * out;
+    const z = o.z + ((this.z - o.z) / d) * out;
+    const walled = [0, 1, 2, 3].some((k) => this.solid(x + DX[k] * RADIUS * 0.98, z + DZ[k] * RADIUS * 0.98, step));
+    const other = this.level.obstacles.some((p) => p !== o && this.y < p.top && this.y > p.top - 8 * CLICK && Math.hypot(p.x - x, p.z - z) < p.r + RADIUS - 1);
+    const inside = Math.hypot(wasX - o.x, wasZ - o.z) < min - 2;
+    if ((walled || other) && !inside) {
+      this.x = wasX;
+      this.z = wasZ;
+    } else {
+      this.x = x;
+      this.z = z;
+    }
   }
 
   private slide(pos: number, delta: number, solid: (v: number) => boolean) {

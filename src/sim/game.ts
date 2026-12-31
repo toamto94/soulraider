@@ -1,12 +1,12 @@
 import { CLICK, SECTOR, STEP } from './constants';
 import { Enemy } from './enemy';
-import { DX, DZ, type Blade, type Item, type Level, type Switch } from './level';
+import { DX, DZ, type Blade, type Door, type Item, type Level, type Switch } from './level';
 import { Player, USE_TICKS, PICKUP_TICKS, wrapAngle, type Input, type State } from './player';
 
 /** Ticks from one throw to the next; the hands alternate. */
-export const THROW_TICKS = 10;
+export const THROW_TICKS = 13;
 /** Ticks into a throw at which the dagger leaves the hand. */
-export const RELEASE_TICK = 4;
+export const RELEASE_TICK = 5;
 const DAGGER_SPEED = 330;
 const DAGGER_DAMAGE = 100;
 const DAGGER_LIFE = 34;
@@ -38,7 +38,7 @@ export interface Dagger {
 
 export interface WorldEvent {
   kind:
-    | 'throw' | 'daggerWall' | 'daggerFlesh' | 'lever' | 'keyTurn' | 'doorOpen' | 'key' | 'relic'
+    | 'throw' | 'daggerWall' | 'daggerFlesh' | 'lever' | 'latch' | 'keyTurn' | 'doorOpen' | 'key' | 'relic'
     | 'crumble' | 'trapCrack' | 'trapFall' | 'bladeHit' | 'locked' | 'complete' | 'respawn';
   x: number;
   y: number;
@@ -97,6 +97,7 @@ export class Game {
     this.throwing(input);
     this.flyDaggers();
     this.runPending();
+    this.watchWards();
     this.moveDoors();
     this.crumble();
     for (const b of this.level.blades) this.swing(b);
@@ -115,6 +116,8 @@ export class Game {
       c.ticks = -1;
       this.level.setFloor(c.cx, c.cz, c.height);
     }
+    // A block stuck in a corner goes back to where it started.
+    for (const b of this.level.blocks) this.level.resetBlock(b);
     this.daggers = [];
     this.throwTicks = -1;
     this.pending = null;
@@ -234,7 +237,7 @@ export class Game {
           this.emit('daggerFlesh', d.x, d.y, d.z);
           return false;
         }
-        if (this.level.floorAt(d.x, d.z) > d.y) {
+        if (this.level.floorAt(d.x, d.z) > d.y || this.level.obstacleAt(d.x, d.y, d.z, 0)) {
           // Step back out, so that the blade shows.
           d.x -= (d.vx / DAGGER_SPEED) * 40;
           d.y -= (d.vy / DAGGER_SPEED) * 40;
@@ -294,10 +297,23 @@ export class Game {
       if (lever.key) this.hasKey = false;
       this.emit(lever.key ? 'keyTurn' : 'lever', p.x, p.y + 500, p.z);
       const door = this.level.doors[lever.door];
-      door.opening = true;
-      this.emit('doorOpen', (door.cx + 0.5) * SECTOR, door.openHeight, (door.cz + 0.5) * SECTOR);
+      const left = this.level.switches.some((s) => s.door === lever.door && !s.used);
+      if (left) this.emit('latch', p.x, p.y, p.z);
+      else this.openDoor(door);
       this.pending = null;
     }
+  }
+
+  private openDoor(door: Door) {
+    door.opening = true;
+    this.emit('doorOpen', (door.cx + 0.5) * SECTOR, door.openHeight, (door.cz + 0.5) * SECTOR);
+  }
+
+  /** Some doors open once their guards are dead. */
+  private watchWards() {
+    this.level.doors.forEach((d, i) => {
+      if (d.warded && !d.opening && !this.enemies.some((e) => e.alive && e.spawn.ward === i)) this.openDoor(d);
+    });
   }
 
   private moveDoors() {
@@ -326,12 +342,13 @@ export class Game {
 
   private swing(b: Blade) {
     const p = this.player;
-    if (Math.abs(p.z - b.z) > 150) return;
-    const x = b.x + Math.sin(this.bladeAngle(b)) * BLADE_LENGTH;
+    const across = b.axis === 'z';
+    if (Math.abs(across ? p.x - b.x : p.z - b.z) > 150) return;
+    const at = (across ? b.z : b.x) + Math.sin(this.bladeAngle(b)) * BLADE_LENGTH;
     const floor = this.level.floorAt(b.x, b.z);
     const y = floor + BLADE_PIVOT - Math.cos(this.bladeAngle(b)) * BLADE_LENGTH;
-    if (Math.abs(p.x - x) < 330 && p.y + 700 > y - 200 && p.y < y + 300 && p.hurt(330))
-      this.emit('bladeHit', x, y, b.z);
+    if (Math.abs((across ? p.z : p.x) - at) < 330 && p.y + 700 > y - 200 && p.y < y + 300 && p.hurt(330))
+      this.emit('bladeHit', p.x, y, p.z);
   }
 
   private separate(e: Enemy) {

@@ -11,7 +11,7 @@ const N = 4;
 /** How far below the lowest ground the cliffs are drawn before the mist hides them. */
 const DEPTH = 44;
 
-interface Vert { index: number; amp: number; shade: number; count: number }
+interface Vert { flush: boolean; index: number; amp: number; shade: number; count: number }
 
 /**
  * Turns the sector grid into natural stone. Every vertex is pushed around by
@@ -32,11 +32,12 @@ export function buildTerrain(level: Level, materials: StoneMaterials): THREE.Gro
   const verts = new Map<string, Vert & { n: THREE.Vector3 }>();
   interface Quad { kind: (typeof kinds)[number]; keys: string[]; p: number[][]; n: number[]; hard: boolean }
   const quads: Quad[] = [];
-  const use = (p: number[], n: number[], amp: number, shade: number) => {
+  const use = (p: number[], n: number[], amp: number, shade: number, flush = false) => {
     const key = p.map((v) => Math.round(v / CELL)).join();
     let v = verts.get(key);
-    if (!v) verts.set(key, (v = { index: 0, amp, shade: 0, count: 0, n: new THREE.Vector3() }));
+    if (!v) verts.set(key, (v = { flush, index: 0, amp, shade: 0, count: 0, n: new THREE.Vector3() }));
     v.amp = Math.min(v.amp, amp);
+    v.flush ||= flush;
     v.shade += shade;
     v.count++;
     v.n.x += n[0]; v.n.y += n[1]; v.n.z += n[2];
@@ -49,7 +50,7 @@ export function buildTerrain(level: Level, materials: StoneMaterials): THREE.Gro
       const h = height(cx, cz) / CLICK;
       const mat = level.material(cx, cz);
       const kind = mat === 'cap' ? 'rock' : mat;
-      const walkable = [0, 1, 2, 3].some((d) => solid(cx + DX[d], cz + DZ[d]) && Math.abs(height(cx + DX[d], cz + DZ[d]) / CLICK - h) <= 7) || cx > 5;
+      const walkable = [0, 1, 2, 3].some((d) => solid(cx + DX[d], cz + DZ[d]) && Math.abs(height(cx + DX[d], cz + DZ[d]) / CLICK - h) <= 7) || !level.isWild(cx, cz);
       const topAmp = walkable ? 0.035 : 0.32;
       const near = [0, 1, 2, 3].map((d) => height(cx + DX[d], cz + DZ[d]) / CLICK);
       // Top face. Darker right next to higher walls.
@@ -72,6 +73,8 @@ export function buildTerrain(level: Level, materials: StoneMaterials): THREE.Gro
         const outside = nx < 0 || nz < 0 || nx >= level.width || nz >= level.depth;
         const open = outside || !solid(nx, nz);
         const nh = open ? -DEPTH : near[d];
+        // Next to where people stand or hang, walls only ever recede.
+        const touched = level.reachable(cx, cz) || (!open && level.reachable(nx, nz));
         if (nh >= h) continue;
         const n = [DX[d], 0, DZ[d]];
         const ox = cx * 2 + 1 + DX[d] - DZ[d];
@@ -86,10 +89,10 @@ export function buildTerrain(level: Level, materials: StoneMaterials): THREE.Gro
               const amp = kind !== 'rock' || climbs ? 0.03 : walkable ? 0.05 + Math.min(1, below / 5) * 0.26 : 0.42;
               const foot = open ? 1 : Math.min(1, 0.45 + (q[1] / CELL - nh) * 0.28);
               void k;
-              return use(q, n, amp, foot * (0.97 - Math.min(0.45, below * 0.012)));
+              return use(q, n, amp, foot * (0.97 - Math.min(0.45, below * 0.012)), touched);
             });
             // Where a wall is built of brick but stands on rock, the rock shows below.
-            const k2 = kind === 'path' ? 'rock' : kind === 'brick' && y < h - 14 ? 'rock' : kind;
+            const k2 = kind === 'path' ? 'rock' : kind === 'brick' && open && y < h - 14 ? 'rock' : kind;
             quads.push({ kind: k2, p, n, hard: k2 !== 'rock', keys });
           }
       }
@@ -100,13 +103,14 @@ export function buildTerrain(level: Level, materials: StoneMaterials): THREE.Gro
   const place = (key: string, p: number[]) => {
     let m = moved.get(key);
     if (!m) {
-      const { amp, n } = verts.get(key)!;
+      const { amp, n, flush } = verts.get(key)!;
       const [x, y, z] = p;
       const l = n.length() || 1;
       const big = (fbm(x * 0.55, y * 0.42, z * 0.55 + 40, 3) - 0.5) * 2;
       const small = (fbm(x * 1.7 + 9, y * 1.5, z * 1.7, 2) - 0.5) * 2;
-      const out = (big * 1.25 + small * 0.6) * amp;
-      const jitter = (s: number) => (fbm(x * 1.9 + s, y * 1.9 + s * 3, z * 1.9, 2) - 0.5) * amp * 1.1;
+      const push = (big * 1.25 + small * 0.6) * amp;
+      const out = flush ? -Math.abs(push) : push;
+      const jitter = (s: number) => flush && s !== 17 ? 0 : (fbm(x * 1.9 + s, y * 1.9 + s * 3, z * 1.9, 2) - 0.5) * amp * 1.1;
       // Ground stays level; walls bulge in and out.
       m = [x + (n.x / l) * out + jitter(3), y + (n.y / l) * out * 0.8 + jitter(17) * (amp > 0.1 ? 1 : 0.25), z + (n.z / l) * out + jitter(31)];
       moved.set(key, m);
@@ -126,7 +130,7 @@ export function buildTerrain(level: Level, materials: StoneMaterials): THREE.Gro
     }
     return { q, p, n };
   });
-  const lowest = Math.min(...quads.map((q) => q.p[1][1]));
+  const lowest = quads.reduce((y, q) => Math.min(y, q.p[1][1]), 0);
   for (const { q, p, n } of faces) {
     const o = out[q.kind];
     for (const i of [0, 1, 2, 0, 2, 3]) {

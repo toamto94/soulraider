@@ -41,8 +41,11 @@ export class Enemy {
   get brute() {
     return !!this.spawn.brute;
   }
+  get boss() {
+    return !!this.spawn.boss;
+  }
   get maxHealth() {
-    return this.brute ? 1100 : 500;
+    return this.boss ? 2400 : this.brute ? 1100 : 500;
   }
   get alive() {
     return this.state !== 'dying';
@@ -53,10 +56,10 @@ export class Enemy {
   }
   /** Radius of the body, and height of the chest above the feet. */
   get radius() {
-    return this.brute ? 190 : 150;
+    return this.boss ? 240 : this.brute ? 190 : 150;
   }
   get chest() {
-    return this.brute ? 640 : 520;
+    return this.boss ? 800 : this.brute ? 640 : 520;
   }
 
   reset() {
@@ -84,6 +87,7 @@ export class Enemy {
     const distance = Math.hypot(dx, dz);
     const level = Math.abs(player.y - this.y) < 3 * CLICK;
     const wanted = Math.atan2(dx, dz);
+    const reach = this.boss ? REACH * 1.3 : REACH;
     const off = wrapAngle(wanted - this.yaw);
 
     switch (this.state) {
@@ -111,9 +115,9 @@ export class Enemy {
       case 'chase': {
         if (player.state === 'dead' || distance > SIGHT * 1.6) return this.set('idle');
         this.turn(off, 4.5);
-        if (distance < REACH * 0.85 && level && Math.abs(off) < 0.5) return this.set('attack');
+        if (distance < reach * 0.85 && level && Math.abs(off) < 0.5) return this.set('attack');
         // Rises slowly from rest, then keeps coming.
-        const pace = (this.brute ? 27 : 31) * Math.min(1, this.ticks / 15) * (Math.abs(off) > 1 ? 0.3 : 1);
+        const pace = (this.boss ? 36 : this.brute ? 27 : 31) * Math.min(1, this.ticks / 15) * (Math.abs(off) > 1 ? 0.3 : 1);
         if (distance > 380) this.advance(pace);
         return;
       }
@@ -121,8 +125,8 @@ export class Enemy {
         if (this.ticks < STRIKE_TICK - 4) this.turn(off, 3);
         if (this.ticks > STRIKE_TICK - 7 && this.ticks <= STRIKE_TICK) this.advance(26);
         if (this.ticks === STRIKE_TICK - 5) this.events.push('swing');
-        if (this.ticks === STRIKE_TICK && distance < REACH && Math.abs(off) < 0.9 && level)
-          player.hurt(this.brute ? 340 : 220);
+        if (this.ticks === STRIKE_TICK && distance < reach && Math.abs(off) < 0.9 && level)
+          player.hurt(this.boss ? 400 : this.brute ? 340 : 220);
         if (this.ticks >= ATTACK_TICKS) this.set('chase');
         return;
       case 'stagger':
@@ -142,7 +146,7 @@ export class Enemy {
     }
     this.events.push('hit');
     // Every few daggers interrupt it.
-    if (this.stagger >= (this.brute ? 500 : 200)) {
+    if (this.stagger >= (this.boss ? 800 : this.brute ? 500 : 200)) {
       this.stagger = 0;
       this.set('stagger');
     } else if (this.state === 'idle') this.set('chase');
@@ -162,6 +166,17 @@ export class Enemy {
       const cx = Math.floor((dx ? px : this.x) / SECTOR);
       const cz = Math.floor((dz ? pz : this.z) / SECTOR);
       if (Math.abs(this.level.floor(cx, cz) - this.y) > STEP || this.level.hasSpikes(cx, cz)) return;
+      const o = this.level.obstacleAt(this.x + dx, this.y, this.z + dz, this.radius);
+      if (o) {
+        // Step aside, around the thing in the way.
+        const a = dz ? Math.sign(this.x - o.x || 1) * Math.abs(dz) * 0.7 : 0;
+        const b = dx ? Math.sign(this.z - o.z || 1) * Math.abs(dx) * 0.7 : 0;
+        if (Math.abs(this.level.floorAt(this.x + a + Math.sign(a) * lead, this.z + b + Math.sign(b) * lead) - this.y) > STEP) return;
+        if (this.level.obstacleAt(this.x + a, this.y, this.z + b, this.radius)) return;
+        this.x += a;
+        this.z += b;
+        return;
+      }
       this.x += dx;
       this.z += dz;
     };

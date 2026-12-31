@@ -13,6 +13,8 @@ export interface Block {
   z: number;
   prevX: number;
   prevZ: number;
+  /** Where it stands at the beginning. */
+  home: [number, number];
 }
 
 /** What a sector is made of. Only affects looks and sounds. */
@@ -23,6 +25,7 @@ export interface Switch {
   cx: number;
   cz: number;
   dir: Dir;
+  /** The door it works on; a door opens once all its switches are used. */
   door: number;
   /** A keyhole needs the key, a lever does not. */
   key: boolean;
@@ -39,6 +42,8 @@ export interface Door {
   /** 0 = shut, 1 = fully raised. */
   open: number;
   opening: boolean;
+  /** Opens when its guards are dead. */
+  warded: boolean;
 }
 
 export interface Item {
@@ -52,6 +57,8 @@ export interface Item {
 export interface Blade {
   x: number;
   z: number;
+  /** The direction it swings in; x unless set. */
+  axis?: 'x' | 'z';
   /** Ticks for a full swing there and back. */
   period: number;
   offset: number;
@@ -75,6 +82,10 @@ export interface EnemySpawn {
   z: number;
   dir: Dir;
   brute?: boolean;
+  /** The last enemy of the level: bigger, tougher, faster. */
+  boss?: boolean;
+  /** A door that stays shut until every enemy with its number is dead. */
+  ward?: number;
   /** Lies buried until the player comes close. */
   ambush?: boolean;
 }
@@ -92,6 +103,19 @@ export interface Hint {
   z: number;
   radius: number;
   text: string;
+}
+
+export type ObstacleKind = 'rock' | 'stump' | 'tree' | 'gibbet' | 'brazier';
+
+/** Something solid that stands on the ground. Nobody walks through it. */
+export interface Obstacle {
+  kind: ObstacleKind;
+  x: number;
+  z: number;
+  /** Radius of the solid part, and height of its top (absolute). */
+  r: number;
+  top: number;
+  turn: number;
 }
 
 export interface Beacon {
@@ -119,6 +143,10 @@ export class Level {
   private ladders = new Set<string>();
   private cracks = new Map<string, number>();
   blocks: Block[] = [];
+  obstacles: Obstacle[] = [];
+  private clear = new Set<number>();
+  private wild = new Set<number>();
+  private reach: Set<number> | null = null;
   beacons: Beacon[] = [];
   labels: Label[] = [];
   switches: Switch[] = [];
@@ -152,7 +180,68 @@ export class Level {
   /** Set the floor height of a rectangle of sectors (inclusive), in clicks. */
   rect(x0: number, z0: number, x1: number, z1: number, clicks: number) {
     for (let z = z0; z <= z1; z++)
-      for (let x = x0; x <= x1; x++) this.base[z * this.width + x] = clicks * CLICK;
+      for (let x = x0; x <= x1; x++) {
+        this.base[z * this.width + x] = clicks * CLICK;
+        this.wild.delete(z * this.width + x);
+      }
+  }
+  /** Overgrown cliff that nobody ever gets to. */
+  markWild(cx: number, cz: number) {
+    this.wild.add(cz * this.width + cx);
+  }
+  isWild(cx: number, cz: number) {
+    return this.wild.has(cz * this.width + cx);
+  }
+  /** Sectors that must stay free of rocks, e.g. where a block is pushed. */
+  keepClear(x0: number, z0: number, x1: number, z1: number) {
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.clear.add(z * this.width + x);
+  }
+  isClear(cx: number, cz: number) {
+    return this.clear.has(cz * this.width + cx);
+  }
+
+  addObstacle(kind: ObstacleKind, x: number, z: number, r: number, height: number, turn = 0) {
+    this.obstacles.push({ kind, x, z, r, top: this.floorAt(x, z) + height, turn });
+  }
+  /** The solid thing that a body of radius `r` at this place would overlap. */
+  obstacleAt(x: number, y: number, z: number, r: number) {
+    return this.obstacles.find((o) => {
+      const dx = o.x - x, dz = o.z - z, d = o.r + r;
+      return Math.abs(dx) < d && Math.abs(dz) < d && dx * dx + dz * dz < d * d - 1 && y < o.top && y > o.top - 8 * CLICK;
+    });
+  }
+
+  /** Could anyone ever stand on this sector? Worked out once, when the level is complete. */
+  reachable(cx: number, cz: number) {
+    if (!this.reach) {
+      this.reach = new Set();
+      const open: [number, number][] = [];
+      const height = (x: number, z: number) => this.doors.find((d) => d.cx === x && d.cz === z)?.openHeight ?? this.baseFloor(x, z);
+      const add = (x: number, z: number) => {
+        const k = z * this.width + x;
+        if (this.reach!.has(k)) return;
+        this.reach!.add(k);
+        open.push([x, z]);
+      };
+      add(Math.floor(this.spawn.x / SECTOR), Math.floor(this.spawn.z / SECTOR));
+      // Reached in ways the search below does not know, such as over a block.
+      for (const i of this.items) add(Math.floor(i.x / SECTOR), Math.floor(i.z / SECTOR));
+      for (const s of this.switches) add(s.cx - DX[s.dir], s.cz - DZ[s.dir]);
+      while (open.length) {
+        const [x, z] = open.pop()!;
+        const h = height(x, z);
+        for (let d = 0; d < 4; d++)
+          for (let n = 1; n <= 4; n++) {
+            const a = x + DX[d] * n, b = z + DZ[d] * n;
+            if (a < 0 || b < 0 || a >= this.width || b >= this.depth) break;
+            const g = height(a, b);
+            if (g > ABYSS && (g - h <= 7 * CLICK || (n <= 2 && this.hasLadder(a, b, d as Dir)))) add(a, b);
+            // Beyond this one only if there is a gap to leap over.
+            if (g > h - 2 * CLICK) break;
+          }
+      }
+    }
+    return this.reach.has(cz * this.width + cx);
   }
 
   setFloor(cx: number, cz: number, height: number) {
@@ -175,10 +264,10 @@ export class Level {
   }
 
   /** Close an opening in a wall. Its sector must already have the open height. */
-  addDoor(cx: number, cz: number, dir: Dir, clicks: number) {
+  addDoor(cx: number, cz: number, dir: Dir, clicks: number, warded = false) {
     const openHeight = this.baseFloor(cx, cz);
     const closedHeight = openHeight + clicks * CLICK;
-    this.doors.push({ cx, cz, dir, openHeight, closedHeight, open: 0, opening: false });
+    this.doors.push({ cx, cz, dir, openHeight, closedHeight, open: 0, opening: false, warded });
     this.setFloor(cx, cz, closedHeight);
     return this.doors.length - 1;
   }
@@ -232,7 +321,12 @@ export class Level {
   addBlock(cx: number, cz: number) {
     const x = (cx + 0.5) * SECTOR;
     const z = (cz + 0.5) * SECTOR;
-    this.blocks.push({ cx, cz, x, z, prevX: x, prevZ: z });
+    this.blocks.push({ cx, cz, x, z, prevX: x, prevZ: z, home: [cx, cz] });
+  }
+  resetBlock(b: Block) {
+    [b.cx, b.cz] = b.home;
+    b.x = b.prevX = (b.cx + 0.5) * SECTOR;
+    b.z = b.prevZ = (b.cz + 0.5) * SECTOR;
   }
   blockAt(cx: number, cz: number) {
     return this.blocks.find((b) => b.cx === cx && b.cz === cz);

@@ -33,23 +33,30 @@ export class World {
   private crowds: { z: number; reach: number; near: THREE.InstancedMesh; far: THREE.InstancedMesh | null }[] = [];
 
   constructor(private level: Level, private game: Game, private m: PropMaterials, private models: Models) {
-    this.group.add(buildTerrain(level, m.stone));
-    this.buildPillars();
-    this.buildTowers();
-    this.buildDead();
-    this.buildFires();
-    this.buildTorches();
-    this.buildDoors();
-    this.buildBlades();
-    this.buildBlocks();
-    this.buildItems();
-    this.buildSwitches();
-    this.buildMerlons();
-    this.buildVines();
-    this.buildThorns();
-    this.scatter();
-    this.buildCliffs();
-    this.buildRelics();
+    const parts: [string, () => void][] = [
+      ['terrain', () => this.group.add(buildTerrain(level, m.stone))],
+      ['pillars', () => this.buildPillars()],
+      ['towers', () => this.buildTowers()],
+      ['dead', () => this.buildDead()],
+      ['fires', () => this.buildFires()],
+      ['torches', () => this.buildTorches()],
+      ['doors', () => this.buildDoors()],
+      ['blades', () => this.buildBlades()],
+      ['blocks', () => this.buildBlocks()],
+      ['items', () => this.buildItems()],
+      ['switches', () => this.buildSwitches()],
+      ['merlons', () => this.buildMerlons()],
+      ['vines', () => this.buildVines()],
+      ['thorns', () => this.buildThorns()],
+      ['scatter', () => this.scatter()],
+      ['cliffs', () => this.buildCliffs()],
+      ['relics', () => this.buildRelics()],
+    ];
+    for (const [name, build] of parts) {
+      const before = this.group.children.length;
+      build();
+      for (const o of this.group.children.slice(before)) o.traverse((n) => (n.name ||= name));
+    }
     if (level.exit) {
       const cx = Math.floor(level.exit.x / SECTOR), cz = Math.floor(level.exit.z / SECTOR);
       const gate = mistGate(S, 3.1);
@@ -79,7 +86,7 @@ export class World {
       this.doors[i].position.y = d.openHeight * M + d.open * 2.75;
       this.doors[i].position.x = mid(d.cx) + shake;
     });
-    level.blades.forEach((b, i) => (this.blades[i].rotation.z = game.bladeAngle(b, game.time + alpha - 1)));
+    level.blades.forEach((b, i) => (this.blades[i].children[0].rotation.z = game.bladeAngle(b, game.time + alpha - 1)));
     level.beacons.forEach((b, i) => {
       const f = this.fires[i];
       f.glow += ((b.lit ? 1 : 0) - f.glow) * (1 - Math.exp(-dt * 3));
@@ -236,27 +243,29 @@ export class World {
   /** Dead trees and hanging cages: this place has been given up. */
   private buildDead() {
     const { level } = this;
-    if (level.depth < 60) return;
     const r = random(53);
     const kinds = [0, 1, 2].map(() => deadTree(r, 3.4 + r() * 1.6));
-    const trees: [number, number, number][] = [
-      [5.3, 4.2, 1.1], [4.7, 12.4, 1.3], [5.2, 17.8, 1.0], [11.75, 6.2, 0.8], [3.8, 29, 1.5], [5.2, 34.6, 1.1], [6.25, 41.75, 0.7], [4.4, 40.2, 1.3],
-      [5.3, 46.2, 1.0], [4.2, 51.5, 1.4], [18.6, 46.7, 0.85], [18.7, 24.3, 0.9], [12.7, 56.7, 0.85], [5.1, 57, 1.1], [12.7, 43.3, 0.75],
-    ];
-    trees.forEach(([x, z, k], i) => {
-      const t = solid(kinds[i % 3], this.m.wood);
+    // Beside the way the lowest branches are above everyone's head.
+    const tall = [0, 1].map(() => deadTree(r, 5, 2.3));
+    const plant = (tree: THREE.BufferGeometry, x: number, z: number, k: number) => {
+      const t = solid(tree, this.m.wood);
       t.position.set(x * S, level.floorAt(x * SECTOR, z * SECTOR) * M - 0.05, z * S);
       t.rotation.y = r() * 6.3;
       t.scale.setScalar(k);
       this.group.add(t);
-    });
-    for (const [x, z, turn] of [[12.75, 18.4, 2.6], [12.75, 40.8, 2.9], [6.2, 52.3, 0.4], [6.2, 9.7, 0.3]]) {
+    };
+    // On the cliff, out of reach.
+    [[4.7, 12.4], [5.2, 17.8], [3.8, 29], [5.2, 34.6], [4.4, 40.2], [5.3, 46.2], [4.2, 51.5], [5.1, 57], [5.3, 63.4], [4.6, 69], [4.5, 94.4], [5.2, 98.2], [5.3, 120.5], [4.7, 126.5], [5.2, 131.4], [4.4, 136.2]]
+      .forEach(([x, z], i) => level.isWild(Math.floor(x), Math.floor(z)) && plant(kinds[i % 3], x, z, 1 + r() * 0.5));
+    level.obstacles.forEach((o, i) => {
+      if (o.kind === 'tree') plant(tall[i % 2], o.x / SECTOR, o.z / SECTOR, 1);
+      if (o.kind !== 'gibbet') return;
       const { node, cage } = gibbet(this.m);
-      node.position.set(x * S, level.floorAt(x * SECTOR, z * SECTOR) * M - 0.05, z * S);
-      node.rotation.y = turn;
+      node.position.set(o.x * M, level.floorAt(o.x, o.z) * M - 0.05, o.z * M);
+      node.rotation.y = o.turn;
       this.cages.push(cage);
       this.group.add(node);
-    }
+    });
   }
 
   private buildTowers() {
@@ -266,10 +275,12 @@ export class World {
     const spots: [number, number, number, number][] = [
       [4.6, 6.5, 3.4, 1.35], [3.2, 9.5, 5, 1.6], [4.4, 21.5, 3.6, 1.4], [3.0, 24.5, 5.4, 1.7], [4.5, 36.5, 3.2, 1.3],
       [4.3, 44.6, 4.2, 1.5], [3.4, 47.4, 5.6, 1.8], [4.5, 54.2, 3.8, 1.45], [6.6, 0.3, 3.4, 1.3], [9.2, 0.2, 4.4, 1.5],
-      [6.9, 60.6, 5.2, 1.7], [11.4, 60.8, 4.2, 1.5], [9.3, 61.6, 9.5, 2.5],
+      [4.4, 61.5, 4.4, 1.5], [3.3, 67.5, 5.4, 1.8], [4.5, 77, 6.5, 1.6], [3.4, 86, 7.5, 1.9], [4.4, 92, 4.2, 1.5], [3.2, 97, 5.6, 1.7],
+      [16.6, 103.4, 4.6, 1.2], [3.6, 119.5, 4.6, 1.6], [4.4, 124.4, 3.6, 1.4], [3.2, 129.5, 5.4, 1.8], [4.4, 134.4, 4.2, 1.5],
+      [7.8, 141.5, 5.2, 1.7], [15.3, 141.5, 4.6, 1.6], [11.5, 143.6, 11, 2.3],
     ];
-    if (level.depth < 60) return;
     for (const [x, z, h, rad] of spots) {
+      if (z > level.depth) continue;
       const t = ruinTower(this.m, r, h, rad);
       let y = Infinity;
       for (const [a, b] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) y = Math.min(y, level.floorAt((x + a) * SECTOR, (z + b) * SECTOR));
@@ -360,10 +371,12 @@ export class World {
         new THREE.CylinderGeometry(0.09, 0.09, 0.3, 8).rotateX(Math.PI / 2),
       ];
       g.add(solid(merge(parts.map(plain)), this.m.iron));
+      if (b.axis === 'z') g.rotation.y = -Math.PI / 2;
       this.blades.push(g);
       this.group.add(g);
       const beam = solid(dye(new THREE.BoxGeometry(S * 3.3, 0.26, 0.26), 0x3b3129), this.m.wood);
       beam.position.copy(g.position);
+      beam.rotation.y = g.rotation.y;
       this.group.add(beam);
     }
   }
@@ -441,7 +454,7 @@ export class World {
     for (let cz = 0; cz < level.depth; cz++)
       for (let cx = 0; cx < level.width; cx++) {
         const h = level.baseFloor(cx, cz);
-        if (level.material(cx, cz) !== 'brick') continue;
+        if (level.material(cx, cz) !== 'brick' || level.reachable(cx, cz)) continue;
         for (let d = 0; d < 4; d++) {
           if (level.baseFloor(cx + DX[d], cz + DZ[d]) > h - 7 * CLICK) continue;
           for (const k of [-0.62, 0.02, 0.62]) {
@@ -581,7 +594,7 @@ export class World {
         const h = level.baseFloor(cx, cz);
         const mat = level.material(cx, cz);
         if (h <= ABYSS || level.trapAt(cx, cz) || mat === 'cap' || mat === 'brick' || level.hasSpikes(cx, cz)) continue;
-        const high = cx <= 5;
+        const high = level.isWild(cx, cz), walked = level.reachable(cx, cz);
         const spot = (margin = 0.06): [number, number, number] => [(cx + margin + r() * (1 - margin * 2)) * S, h * M - 0.02, (cz + margin + r() * (1 - margin * 2)) * S];
         const wall = [0, 1, 2, 3].filter((d) => level.baseFloor(cx + DX[d], cz + DZ[d]) > h + 3 * CLICK);
         for (let i = 0; i < (high ? 4 : mat === 'path' ? 5 : 16); i++) grass.push([...spot(), 0.7 + r() * 0.8]);
@@ -590,7 +603,7 @@ export class World {
           // Things gather at the foot of walls, where nobody walks.
           const off = 0.44;
           const p = (k: number): [number, number, number] => [mid(cx) + DX[d] * off * S + DZ[d] * (k - 0.5) * S, h * M - 0.02, mid(cz) + DZ[d] * off * S + DX[d] * (k - 0.5) * S];
-          if (r() < 0.4 && mat !== 'path') shrubs.push([...p(r()), 0.45 + r() * 0.35]);
+          if (r() < 0.4 && mat !== 'path' && !walked) shrubs.push([...p(r()), 0.45 + r() * 0.35]);
         }
       }
     put(blade(), this.m.leaf, grass, false);
@@ -610,6 +623,7 @@ export class World {
       const copy = (q: Piece, casts: boolean) => {
         const mesh = new THREE.InstancedMesh(q.geometry, q.material, list.length);
         list.forEach((m, i) => mesh.setMatrixAt(i, m));
+        mesh.name = q.name;
         mesh.castShadow = casts;
         mesh.receiveShadow = true;
         this.group.add(mesh);
@@ -652,39 +666,58 @@ export class World {
           const at = (out: number, along: number): [number, number] => [mid(cx) + DX[d] * (S / 2 + out) + DZ[d] * along, mid(cz) + DZ[d] * (S / 2 + out) + DX[d] * along];
           const facing = Math.atan2(DX[d], DZ[d]);
           const climb = level.hasLadder(cx, cz, back) || level.crackAt(cx, cz, back) !== undefined;
+          // Where people stand, hang or climb, nothing may stick out of the wall.
+          const walked = level.reachable(cx, cz), below = level.reachable(nx, nz);
           if (drop >= 6 && mat !== 'brick' && !climb) {
+            // At outer corners the stone ends with the wall instead of reaching round it.
+            const ends = [-1, 1].map((s) => {
+              const ax = cx + DZ[d] * s, az = cz + DX[d] * s;
+              const goesOn = height(ax, az) >= h - 2 * CLICK && height(ax + DX[d], az + DZ[d]) <= nh + 2 * CLICK;
+              const inner = height(ax + DX[d], az + DZ[d]) >= h - 2 * CLICK;
+              return s * (goesOn || inner ? S * (0.62 + r() * 0.14) : S * 0.47);
+            });
             // Cover the wall from its foot (or from the brink down into the mist).
             const foot = nh <= ABYSS ? h * M - 7 : nh * M;
-            const inset = nh <= ABYSS ? 0.12 : 0.0;
             for (let y = h * M; y > foot + 0.6; y -= 2.3) {
               const p = faces[r() < 0.6 ? 1 : 0], box = p.geometry.boundingBox!;
               const w = box.max.x - box.min.x, t = box.max.y - box.min.y;
-              const sy = Math.min(1.25, (y - foot + 0.5) / t + 0.1), sx = (S * (1.25 + r() * 0.3)) / w;
-              const [x, z] = at(inset - 0.06, (r() - 0.5) * 0.5);
-              add(p, x, y - (t * sy) / 2 + 0.05, z, [0, facing, 0], sx * (r() < 0.5 ? 1 : 1.1), sy, 0.85);
+              const sy = Math.min(1.25, (y - foot + 0.5) / t + 0.1), sx = (ends[1] - ends[0]) / w;
+              const flush = (walked && y > h * M - 2.4) || (below && y - t * sy < nh * M + 2.1);
+              const deep = 0.85;
+              const [x, z] = at(flush ? 0.02 - box.max.z * deep : 0.02, (ends[0] + ends[1]) / 2);
+              add(p, x, y - (t * sy) / 2 + 0.05, z, [0, facing, 0], sx, sy, deep);
             }
           }
           if (drop >= 3 && mat !== 'brick' && !climb) {
             // The brink itself: stones flush with the ground, so that the edge can still be judged.
             for (let i = 0; i < 3; i++) {
               const p = pick(rocks), box = p.geometry.boundingBox!;
-              const k = 0.24 + r() * 0.22;
-              const [x, z] = at(-0.1 - r() * 0.12, (i - 1 + (r() - 0.5) * 0.7) * 0.66);
-              add(p, x, h * M - box.max.y * k * 0.9 + 0.03 + r() * 0.03, z, [(r() - 0.5) * 0.3, r() * 6.3, (r() - 0.5) * 0.3], k);
+              const k = 0.24 + r() * 0.22, half = Math.max(box.max.x, box.max.z) * k * 1.15;
+              const free = !walked && !(below && drop < 5);
+              const along = (i - 1 + (r() - 0.5) * 0.7) * 0.66, room = S / 2 - half;
+              const [x, z] = at(free ? -0.1 - r() * 0.12 : -half - 0.05, free ? along : Math.max(-room, Math.min(room, along)));
+              const tilt = free ? 0.3 : 0.1;
+              add(p, x, h * M - box.max.y * k * 0.9 + (free ? 0.03 + r() * 0.03 : -0.03), z, [(r() - 0.5) * tilt, r() * 6.3, (r() - 0.5) * tilt], k);
             }
           }
           if (drop <= -3 && !level.hasLadder(nx, nz, d as 0) && !level.trapAt(cx, cz) && !level.hasSpikes(cx, cz)) {
-            // The foot of a wall: what has fallen from it, and what grows in its shelter.
-            for (let i = 0; i < 4; i++) if (r() < 0.75) {
-              const big = r() < 0.2;
-              const [x, z] = at(-0.05 - r() * (big ? 0.05 : 0.3), (r() - 0.5) * 1.9);
-              add(pick(big ? rocks : rubble), x, h * M + 0.02, z, [r() * 6.3, r() * 6.3, 0], big ? 0.4 + r() * 0.25 : 0.1 + r() * 0.2);
+            // The foot of a wall. Where people walk there are only pebbles; bigger stones are solid and come from the level.
+            if (walked) for (let i = 0; i < 7; i++) {
+              const p = pick(rubble), box = p.geometry.boundingBox!, k = (0.03 + r() * 0.035) / Math.max(box.max.x, box.max.y, box.max.z);
+              const [x, z] = at(-0.06 - r() * 0.4, (r() - 0.5) * 1.9);
+              add(p, x, h * M + 0.015, z, [r() * 6.3, r() * 6.3, 0], k);
+            } else {
+              for (let i = 0; i < 4; i++) if (r() < 0.75) {
+                const big = r() < 0.2;
+                const [x, z] = at(-0.05 - r() * (big ? 0.05 : 0.3), (r() - 0.5) * 1.9);
+                add(pick(big ? rocks : rubble), x, h * M + 0.02, z, [r() * 6.3, r() * 6.3, 0], big ? 0.4 + r() * 0.25 : 0.1 + r() * 0.2);
+              }
+              if (mat !== 'path' && r() < 0.5) { const [x, z] = at(-0.25, (r() - 0.5) * 1.6); add(pick(ferns), x, h * M - 0.02, z, [0, r() * 6.3, 0], 0.7 + r() * 0.5); }
+              if (r() < 0.3) { const [x, z] = at(-0.35, (r() - 0.5) * 1.2); add(pick(branches), x, h * M, z, [0, facing + 1.57 + (r() - 0.5), 0], 0.8 + r() * 0.5); }
             }
-            if (mat !== 'path' && r() < 0.5) { const [x, z] = at(-0.25, (r() - 0.5) * 1.6); add(pick(ferns), x, h * M - 0.02, z, [0, r() * 6.3, 0], 0.7 + r() * 0.5); }
-            if (r() < 0.3) { const [x, z] = at(-0.35, (r() - 0.5) * 1.2); add(pick(branches), x, h * M, z, [0, facing + 1.57 + (r() - 0.5), 0], 0.8 + r() * 0.5); }
           }
         }
-        if (cx <= 5 && level.depth >= 60) {
+        if (level.isWild(cx, cz)) {
           // Out of reach: wild ground.
           for (let i = 0; i < 2; i++) if (r() < 0.55) add(pick(rocks), (cx + r()) * S, h * M - 0.05, (cz + r()) * S, [r() * 0.6, r() * 6.3, 0], 0.5 + r() * 0.9);
           if (r() < 0.6) add(pick(ferns), (cx + r()) * S, h * M - 0.03, (cz + r()) * S, [0, r() * 6.3, 0], 0.9 + r() * 0.8);
@@ -693,6 +726,20 @@ export class World {
           if (r() < 0.12) add(centredOnce(pick([models.trunkA[0], models.trunkB[0]])), (cx + r()) * S, h * M - 0.06, (cz + r()) * S, [0, r() * 6.3, 0.05], 1 + r() * 0.5);
         }
       }
+    // The solid rocks and stumps of the level, scaled to fill exactly the space that is blocked.
+    for (const o of level.obstacles) {
+      if (o.kind !== 'rock' && o.kind !== 'stump') continue;
+      const p = o.kind === 'rock' ? pick(rocks) : centredOnce(models.stump[0]);
+      const k = (o.r * M - 0.02) / girth(p), box = p.geometry.boundingBox!;
+      const y = level.floorAt(o.x, o.z) * M, tall = (box.max.y - box.min.y) * k;
+      const sy = o.kind === 'rock' ? Math.max(k, Math.min(k * 2.4, (o.r * M * 1.1) / (box.max.y * 1.45))) : Math.min(k, (0.55 * k) / tall);
+      add(p, o.x * M, o.kind === 'rock' ? y + box.max.y * sy * 0.45 : y - 0.04, o.z * M, [0, o.turn, 0], k, sy, k);
+      // A few splinters and a fern in its shelter.
+      if (o.kind === 'rock') for (let i = 0; i < 2; i++) {
+        const q = pick(ferns), a = o.turn + i * 2.4;
+        add(q, o.x * M + Math.sin(a) * o.r * M * 0.3, y - 0.02, o.z * M + Math.cos(a) * o.r * M * 0.3, [0, a, 0], (o.r * M * 0.65) / girth(q));
+      }
+    }
     const pebbles = new Set(rubble);
     for (const [p, list] of spots) this.many(p, list, pebbles.has(p) || ferns.includes(p) ? 26 : branches.includes(p) ? 34 : faces.includes(p) ? 80 : 60, !pebbles.has(p) && !ferns.includes(p));
   }
@@ -700,8 +747,8 @@ export class World {
   /** Crowned stone queens watch the way; nobody remembers their names. */
   private buildRelics() {
     const { level, models } = this;
-    if (level.depth < 60) return;
-    for (const [x, z, turn, k] of [[5.45, 5.2, 1.9, 1.9], [5.45, 15.4, 1.4, 1.7], [5.4, 31.5, 1.7, 2.0], [5.45, 43.2, 1.5, 1.8], [5.45, 49.6, 1.3, 1.9], [5.4, 58.4, 0.9, 2.2]]) {
+    for (const [x, z, turn, k] of [[5.45, 5.2, 1.9, 1.9], [5.45, 15.4, 1.4, 1.7], [5.4, 31.5, 1.7, 2.0], [5.45, 43.2, 1.5, 1.8], [5.45, 49.6, 1.3, 1.9], [5.4, 58.4, 0.9, 2.2], [5.45, 65.5, 1.5, 2], [5.45, 71.5, 1.3, 1.9], [5.45, 91.5, 1.4, 2.1], [5.45, 125.4, 1.5, 2], [5.45, 129.5, 1.6, 2.2], [5.45, 134.6, 1.7, 2.2], [9.4, 139.6, 2.6, 2.4], [13.6, 139.6, 3.7, 2.4]]) {
+      if (z > level.depth) continue;
       const y = level.floorAt(x * SECTOR, z * SECTOR);
       if (y <= ABYSS) continue;
       const s = place(models.statue);
@@ -712,11 +759,23 @@ export class World {
     }
     for (const b of level.beacons) {
       const pit = place(models.firePit);
-      pit.scale.set(0.95, 0.8, 0.95);
+      pit.scale.set(0.74, 0.7, 0.74);
       pit.position.set(b.x * M, level.floorAt(b.x, b.z) * M + 0.06, b.z * M);
       this.group.add(pit);
     }
   }
+}
+
+/** How far a piece reaches from its middle, seen from above. */
+const girths = new Map<Piece, number>();
+function girth(p: Piece) {
+  if (!girths.has(p)) {
+    const a = p.geometry.getAttribute('position');
+    let g = 0;
+    for (let i = 0; i < a.count; i++) g = Math.max(g, Math.hypot(a.getX(i), a.getZ(i)));
+    girths.set(p, g);
+  }
+  return girths.get(p)!;
 }
 
 const footed = new Map<Piece, Piece>();

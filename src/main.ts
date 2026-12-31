@@ -185,6 +185,7 @@ function react() {
       case 'trapCrack': sound.play('trapCrack'); chase.shake(0.25); particles.burst(px, py + 0.05, pz, 14, { color: DUST, solid: 0.5, size: 0.4, speed: 1.4, up: 0.3, life: 1, spread: 0.8 }); break;
       case 'trapFall': sound.play('trapFall'); chase.shake(1); particles.burst(...at, 34, { color: DUST, solid: 0.6, size: 0.8, speed: 1.8, up: 0.8, life: 1.9, spread: 1 }); break;
       case 'lever': sound.play('lever'); break;
+      case 'latch': say('Something gives way. One lever is left.'); break;
       case 'keyTurn': sound.play('lever'); break;
       case 'doorOpen': sound.play('gate', Math.max(0.35, near)); say('A gate opens'); break;
       case 'key': sound.play('key'); say('You found a rusted key'); break;
@@ -332,4 +333,4 @@ requestAnimationFrame(frame);
 document.body.classList.add('ready');
 
 // For automated browser checks.
-Object.assign(window, { soulraider: { game, player, level, noInput, renderer, chase, scene, hero, tick, draw, THREE, quality: () => quality, freeze: () => (playing = false) } });
+Object.assign(window, { soulraider: { game, player, level, noInput, renderer, chase, scene, world, hero, tick, draw, THREE, quality: () => quality, freeze: () => (playing = false) } });

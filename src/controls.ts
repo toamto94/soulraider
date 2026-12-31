@@ -10,6 +10,7 @@ const KEYS: Record<string, keyof Input> = {
   Space: 'jump',
   KeyE: 'action', KeyJ: 'action',
   KeyQ: 'roll', KeyK: 'roll',
+  KeyF: 'throw', KeyL: 'throw',
 };
 
 export class Controls {
@@ -64,7 +65,8 @@ export class Controls {
       input.right ||= x > 0.35 || down(15);
       input.walk ||= down(5) || (tilt > 0.35 && tilt < 0.7);
       input.jump ||= down(0);
-      input.action ||= down(2) || down(7);
+      input.action ||= down(2);
+      input.throw ||= down(7) || down(4);
       input.roll ||= down(1);
     }
     return input;

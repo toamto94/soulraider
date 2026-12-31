@@ -1,18 +1,36 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1d1f25; color: #eee5d3; color-scheme: dark; font: 16px/1.45 Alegreya, Georgia, serif; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0920; color: #ece4f5; color-scheme: dark; font: 17px/1.45 Alegreya, Georgia, serif; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
-#hud { position: fixed; inset: 0; pointer-events: none; padding: 18px; text-shadow: 0 1px 3px #000; }
-#goal { position: absolute; right: 18px; top: 16px; }
-#bar { width: 240px; height: 12px; background: #0009; border: 1px solid #b9ac8f88; opacity: 0; transition: opacity .4s; }
-#bar.show { opacity: 1; }
-#health { height: 100%; background: #a3262a; }
-#help { position: absolute; left: 18px; bottom: 14px; display: grid; grid-template-columns: auto auto; gap: 2px 14px; margin: 0; padding: 12px 16px; background: #131318b8; font-size: 15px; }
-#help dt { color: #e2b56d; } #help dd { margin: 0; }
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 4px #000c; background: radial-gradient(ellipse at 50% 45%, #0000 55%, #06031299); }
+#bar { position: absolute; left: 22px; top: 20px; width: min(300px, 42vw); height: 11px; background: #0008; border: 1px solid #b7a6d066; }
+#health { height: 100%; background: linear-gradient(#c23349, #7d1429); transition: width .15s; }
+#found { position: absolute; right: 22px; top: 14px; text-align: right; }
+#key { color: #ffcf73; }
+#hint { position: absolute; left: 50%; bottom: 9%; translate: -50% 0; width: max-content; max-width: min(620px, 92vw); padding: 9px 20px; text-align: center; background: linear-gradient(90deg, #0000, #0b0720cc 14% 86%, #0000); font-size: 19px; opacity: 0; transition: opacity .5s; }
+#hint.show { opacity: 1; }
+#message { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 25px; opacity: 0; transition: opacity .7s; }
+#message.show { opacity: 1; transition-duration: .2s; }
+#message.big { font: 400 clamp(44px, 8vw, 82px)/1.1 "Pirata One", Alegreya, serif; padding: 14px 0; background: linear-gradient(90deg, #0000, #07041499 30% 70%, #0000); }
+#target { position: absolute; left: 0; top: 0; }
+#target::before { content: ""; position: absolute; width: 22px; height: 22px; margin: -11px; border: 2px solid #ffd9a0; rotate: 45deg; opacity: .8; }
+#target div { position: absolute; left: -32px; top: -34px; width: 64px; height: 5px; background: #000a; }
+#wound { height: 100%; background: #d9546a; display: block; }
+#hurt { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(#0000 40%, #9c0f2499); opacity: 0; }
+#hurt.on { animation: hurt .6s; }
+@keyframes hurt { from { opacity: 1; } }
+#fade { position: fixed; inset: 0; pointer-events: none; background: #05030c; opacity: 0; transition: opacity .5s; }
+.dead #fade { opacity: .9; transition: opacity 1.6s 1.5s; }
+#help { position: absolute; left: 22px; bottom: 18px; display: grid; grid-template-columns: auto auto; gap: 1px 14px; margin: 0; padding: 12px 16px; background: #0b0720b3; font-size: 15px; }
+#help dt { color: #c9a8ff; } #help dd { margin: 0; }
 .nohelp #help { display: none; }
-#start { position: fixed; inset: 0; width: 100%; border: 0; background: radial-gradient(#0d0d1099, #0d0d10e6); color: inherit; font: inherit; cursor: pointer; display: grid; place-content: center; gap: 10px; }
-#start b { font: 700 clamp(36px, 7vw, 68px)/1.05 "Pirata One", Alegreya, Georgia, serif; }
-#start span { font-size: 19px; }
-#start i { font-style: normal; color: #e2b56d; font-size: 22px; margin-top: 14px; }
-#start:focus-visible { outline: 3px solid #e2b56d; outline-offset: -8px; }
-.playing #start { display: none; }
-@media (max-width: 620px) { #help { font-size: 13px; } }
+.cover { position: fixed; inset: 0; width: 100%; border: 0; background: linear-gradient(#0a062299, #0a0622cc); color: inherit; font: inherit; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 20px; }
+#start { cursor: pointer; }
+.cover b { font: 400 clamp(56px, 12vw, 128px)/1 "Pirata One", Alegreya, Georgia, serif; text-shadow: 0 0 40px #8a4dff99; }
+.cover span { font-size: 21px; max-width: 34em; }
+#call { font-style: normal; color: #ffcf73; font-size: 23px; margin-top: 16px; }
+#start:focus-visible { outline: 3px solid #c9a8ff; outline-offset: -8px; }
+.playing #start, .complete #start { display: none; }
+#end { display: none; } .complete #end { display: grid; }
+#again { font: inherit; font-size: 20px; padding: 10px 26px; margin-top: 12px; color: #1a0f33; background: #ffcf73; border: 0; cursor: pointer; }
+@media (max-width: 700px), (max-height: 520px) { #help { display: none; } #hint { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { #hurt.on { animation: none; } }

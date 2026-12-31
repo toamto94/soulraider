@@ -9,7 +9,7 @@ const HANGING = new Set(['hang', 'shimmyLeft', 'shimmyRight', 'ladder', 'ladderU
 
 /** Follows behind the player with a slight lag and stays out of walls. */
 export class ChaseCamera {
-  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.05, 120);
+  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.06, 1600);
   private yaw: number;
   private pitch = 0.2;
   private distance = DISTANCE;
@@ -21,6 +21,14 @@ export class ChaseCamera {
 
   constructor(private level: Level, yaw: number) {
     this.yaw = yaw;
+  }
+
+  /** Jump straight behind the player, e.g. after a respawn. */
+  snap(yaw: number) {
+    this.yaw = yaw;
+    this.lookYaw = this.lookPitch = 0;
+    this.ready = false;
+    this.distance = DISTANCE;
   }
 
   look(dx: number, dy: number) {

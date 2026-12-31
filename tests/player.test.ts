@@ -230,6 +230,7 @@ it('never ends up inside a wall under random input', () => {
   for (let i = 0; i < 100000; i++) {
     if (i % 12 === 0) for (const k of keys) input[k] = rnd() < (k === 'forward' ? 0.6 : 0.25);
     p.tick(input);
+    if (p.state === 'dead') p.respawn();
     if (p.state === 'pullUp' || p.state === 'vault' || p.state.startsWith('block')) continue;
     if (p.y < l.floorAt(p.x, p.z) - 65) throw new Error(`inside a wall: tick ${i} ${p.state} ${p.x} ${p.y} ${p.z}`);
   }

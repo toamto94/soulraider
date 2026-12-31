@@ -15,6 +15,71 @@ export interface Block {
   prevZ: number;
 }
 
+/** What a sector is made of. Only affects looks and sounds. */
+export type Material = 'rock' | 'path' | 'brick' | 'cap';
+
+/** A lever or keyhole on the wall face of a sector, used while facing `dir`. */
+export interface Switch {
+  cx: number;
+  cz: number;
+  dir: Dir;
+  door: number;
+  /** A keyhole needs the key, a lever does not. */
+  key: boolean;
+  used: boolean;
+}
+
+export interface Door {
+  cx: number;
+  cz: number;
+  /** Which way someone walks through it. */
+  dir: Dir;
+  closedHeight: number;
+  openHeight: number;
+  /** 0 = shut, 1 = fully raised. */
+  open: number;
+  opening: boolean;
+}
+
+export interface Item {
+  kind: 'key' | 'relic';
+  x: number;
+  z: number;
+  taken: boolean;
+}
+
+/** A blade swinging along the x axis on a long chain. */
+export interface Blade {
+  x: number;
+  z: number;
+  /** Ticks for a full swing there and back. */
+  period: number;
+  offset: number;
+}
+
+/** A rotten cap that drops shortly after someone stands on it. */
+export interface Crumble {
+  cx: number;
+  cz: number;
+  height: number;
+  /** Ticks since it was first stepped on, or -1. */
+  ticks: number;
+}
+
+export interface EnemySpawn {
+  x: number;
+  z: number;
+  dir: Dir;
+  brute?: boolean;
+}
+
+export interface Hint {
+  x: number;
+  z: number;
+  radius: number;
+  text: string;
+}
+
 export interface Beacon {
   x: number;
   z: number;
@@ -30,15 +95,30 @@ export interface Label {
 }
 
 export const BLOCK_HEIGHT = 4 * CLICK;
+/** Floor height of sectors that are bottomless. */
+export const ABYSS = -200 * CLICK;
 
 /** A grid of sectors, each with one floor height. */
 export class Level {
   private base: Int32Array;
+  private materials: Material[];
   private ladders = new Set<string>();
   private cracks = new Map<string, number>();
   blocks: Block[] = [];
   beacons: Beacon[] = [];
   labels: Label[] = [];
+  switches: Switch[] = [];
+  doors: Door[] = [];
+  items: Item[] = [];
+  blades: Blade[] = [];
+  crumbles: Crumble[] = [];
+  spawns: EnemySpawn[] = [];
+  hints: Hint[] = [];
+  /** Wall torches: position, height above the floor, and the wall they hang on. */
+  torches: { x: number; z: number; dir: Dir }[] = [];
+  /** Reaching this spot finishes the level. */
+  exit: { x: number; z: number } | null = null;
+  private spikes = new Set<number>();
   spawn = { x: SECTOR * 1.5, z: SECTOR * 1.5, dir: 0 as Dir };
 
   constructor(
@@ -47,6 +127,7 @@ export class Level {
     readonly wallHeight = 28 * CLICK,
   ) {
     this.base = new Int32Array(width * depth);
+    this.materials = new Array(width * depth).fill('rock');
     this.rect(0, 0, width - 1, 0, wallHeight / CLICK);
     this.rect(0, depth - 1, width - 1, depth - 1, wallHeight / CLICK);
     this.rect(0, 0, 0, depth - 1, wallHeight / CLICK);
@@ -57,6 +138,48 @@ export class Level {
   rect(x0: number, z0: number, x1: number, z1: number, clicks: number) {
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) this.base[z * this.width + x] = clicks * CLICK;
+  }
+
+  setFloor(cx: number, cz: number, height: number) {
+    this.base[cz * this.width + cx] = height;
+  }
+
+  paint(x0: number, z0: number, x1: number, z1: number, material: Material) {
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.materials[z * this.width + x] = material;
+  }
+  material(cx: number, cz: number): Material {
+    if (cx < 0 || cz < 0 || cx >= this.width || cz >= this.depth) return 'rock';
+    return this.materials[cz * this.width + cx];
+  }
+
+  addSpikes(x0: number, z0: number, x1: number, z1: number) {
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.spikes.add(z * this.width + x);
+  }
+  hasSpikes(cx: number, cz: number) {
+    return this.spikes.has(cz * this.width + cx);
+  }
+
+  /** Close an opening in a wall. Its sector must already have the open height. */
+  addDoor(cx: number, cz: number, dir: Dir, clicks: number) {
+    const openHeight = this.baseFloor(cx, cz);
+    const closedHeight = openHeight + clicks * CLICK;
+    this.doors.push({ cx, cz, dir, openHeight, closedHeight, open: 0, opening: false });
+    this.setFloor(cx, cz, closedHeight);
+    return this.doors.length - 1;
+  }
+
+  addCrumble(cx: number, cz: number) {
+    this.crumbles.push({ cx, cz, height: this.baseFloor(cx, cz), ticks: -1 });
+  }
+
+  /** True when nothing solid is between two points. */
+  clearLine(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 128);
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      if (this.floorAt(ax + (bx - ax) * t, az + (bz - az) * t) > ay + (by - ay) * t) return false;
+    }
+    return true;
   }
 
   /** Make the face of a sector climbable for someone facing `dir`. */

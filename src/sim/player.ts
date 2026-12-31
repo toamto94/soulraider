@@ -3,7 +3,7 @@ import {
   MAX_HEALTH, MAX_JUMP_GRAB, RADIUS, RUNUP_TICKS, RUN_ACCEL, RUN_SPEED, SECTOR, SIDESTEP_SPEED,
   STEP, STRIDE, TAKEOFF_WINDOW, TURN, WALK_SPEED,
 } from './constants';
-import { DX, DZ, type Block, type Dir, type Level } from './level';
+import { ABYSS, DX, DZ, type Block, type Dir, type Level } from './level';
 
 export interface Input {
   forward: boolean;
@@ -14,10 +14,11 @@ export interface Input {
   jump: boolean;
   action: boolean;
   roll: boolean;
+  throw: boolean;
 }
 export const noInput = (): Input => ({
   forward: false, back: false, left: false, right: false,
-  walk: false, jump: false, action: false, roll: false,
+  walk: false, jump: false, action: false, roll: false, throw: false,
 });
 
 export type State =
@@ -25,9 +26,9 @@ export type State =
   | 'crouchJump' | 'jumpForward' | 'jumpBack' | 'jumpLeft' | 'jumpRight' | 'jumpUp' | 'fall' | 'land'
   | 'hang' | 'shimmyLeft' | 'shimmyRight' | 'pullUp' | 'vault'
   | 'ladder' | 'ladderUp' | 'ladderDown' | 'ladderLeft' | 'ladderRight'
-  | 'blockGrab' | 'blockPush' | 'blockPull' | 'dead';
+  | 'blockGrab' | 'blockPush' | 'blockPull' | 'useSwitch' | 'pickUp' | 'dead';
 
-export type GameEvent = 'jump' | 'land' | 'hardLand' | 'grab' | 'step' | 'blockMove' | 'beacon' | 'death';
+export type GameEvent = 'jump' | 'land' | 'hardLand' | 'grab' | 'step' | 'blockMove' | 'beacon' | 'rest' | 'death' | 'hurt';
 
 const AIRBORNE = new Set<State>(['jumpForward', 'jumpBack', 'jumpLeft', 'jumpRight', 'jumpUp', 'fall']);
 const QUARTER = Math.PI / 2;
@@ -39,6 +40,10 @@ const JUMP_REACH = 240;
 const PULL_UP_TICKS = 34;
 const BLOCK_TICKS = 45;
 const ROLL_TICKS = 20;
+export const USE_TICKS = 34;
+export const PICKUP_TICKS = 30;
+/** Falling this far into the abyss is fatal. */
+const ABYSS_FALL = 14 * CLICK;
 
 export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -70,6 +75,20 @@ export class Player {
   runTicks = 0;
   health = MAX_HEALTH;
   events: GameEvent[] = [];
+  /** Total distance walked along the ground, used to drive the leg animation. */
+  travelled = 0;
+  prevTravelled = 0;
+  /** Action is held: the hands reach out in a jump. */
+  reaching = false;
+  /** Ticks left during which new hits are ignored. */
+  safeTicks = 0;
+  /** The point on the edge that the hands hold on to. */
+  anchor = { x: 0, y: 0, z: 0 };
+  /** How long the current climb over an edge takes. */
+  climbTicks = PULL_UP_TICKS;
+  /** Asked when Action is pressed; returns what to do, if anything. */
+  onAction: (() => 'useSwitch' | 'pickUp' | null) | null = null;
+  private groundY = 0;
 
   prevX = 0;
   prevY = 0;
@@ -106,6 +125,8 @@ export class Player {
   place(x: number, z: number, yaw: number, y = this.level.floorAt(x, z)) {
     Object.assign(this, { x, y, z, yaw, vy: 0, speed: 0, turn: 0, runTicks: 0 });
     this.block = null;
+    this.groundY = y;
+    this.safeTicks = 0;
     this.set('stand');
     this.savePrevious();
   }
@@ -114,6 +135,8 @@ export class Player {
     this.savePrevious();
     this.events.length = 0;
     this.ticks++;
+    this.reaching = input.action;
+    if (this.safeTicks > 0) this.safeTicks--;
     const pressed = {
       jump: input.jump && !this.last.jump,
       action: input.action && !this.last.action,
@@ -122,6 +145,11 @@ export class Player {
     this.jumpMemory = pressed.jump ? STRIDE - TAKEOFF_WINDOW + 1 : Math.max(0, this.jumpMemory - 1);
     this.step(input, pressed);
     this.last = { ...input };
+    if (!this.airborne) {
+      this.groundY = this.y;
+      this.travelled += Math.hypot(this.x - this.prevX, this.z - this.prevZ);
+    }
+    this.checkHazards();
     this.touchBeacons();
   }
 
@@ -141,8 +169,14 @@ export class Player {
         return this.ladder(input, pressed);
       case 'blockGrab': return this.blockGrab(input);
       case 'blockPush': case 'blockPull': return this.blockMove(input);
+      case 'useSwitch':
+        if (this.ticks >= USE_TICKS) this.set('stand');
+        return;
+      case 'pickUp':
+        if (this.ticks >= PICKUP_TICKS) this.set('stand');
+        return;
       case 'dead':
-        if (this.ticks > 60) this.respawn();
+        return;
     }
   }
 
@@ -155,7 +189,16 @@ export class Player {
 
     if (input.action) {
       if (input.forward && this.tryClimb()) return;
-      if (!input.forward && pressed.action && this.tryGrabBlock()) return;
+      if (!input.forward && pressed.action) {
+        const use = this.onAction?.();
+        if (use) {
+          this.speed = 0;
+          this.turn = 0;
+          this.runTicks = 0;
+          return this.set(use);
+        }
+        if (this.tryGrabBlock()) return;
+      }
     }
 
     // A tap between two take-off windows waits for the next one.
@@ -217,8 +260,9 @@ export class Player {
     }
     if (this.settle()) return;
 
-    // Walked off an edge: a held jump still counts, otherwise fall.
-    if (running && wantsJump && this.runTicks >= RUNUP_TICKS) return this.leap('jumpForward', JUMP.run);
+    // Ran off an edge: a held jump still counts, otherwise fall.
+    // Without the full run-up it is only the short jump.
+    if (running && wantsJump) return this.leap('jumpForward', this.runTicks >= RUNUP_TICKS ? JUMP.run : JUMP.stand);
     this.vy = 0;
     this.set('fall');
   }
@@ -361,12 +405,7 @@ export class Player {
       const t = (impact - DAMAGE_SPEED) / (DEATH_SPEED - DAMAGE_SPEED);
       this.health -= Math.ceil(MAX_HEALTH * t * t);
       this.events.push('hardLand');
-      if (this.health <= 0 || impact >= DEATH_SPEED) {
-        this.health = 0;
-        this.speed = 0;
-        this.events.push('death');
-        return this.set('dead');
-      }
+      if (this.health <= 0 || impact >= DEATH_SPEED) return this.die();
     } else this.events.push('land');
     if (running && impact < DAMAGE_SPEED) {
       this.speed = RUN_SPEED;
@@ -442,6 +481,7 @@ export class Player {
   private startHang(ledge: Ledge) {
     this.snapToFace(ledge.cx, ledge.cz, ledge.dir);
     this.yaw = ledge.dir * QUARTER;
+    this.setAnchor(ledge);
     this.y = ledge.y - HANG;
     this.vy = 0;
     this.speed = 0;
@@ -490,14 +530,19 @@ export class Player {
       z: this.z + DZ[ledge.dir] * inside,
       yaw: this.yaw,
     };
+    this.setAnchor(ledge);
+    this.climbTicks = state === 'pullUp' ? PULL_UP_TICKS : ledge.y - this.y > 2.5 * CLICK ? 24 : 18;
     this.speed = 0;
     this.set(state);
   }
 
+  private setAnchor(ledge: Ledge) {
+    this.anchor = { x: this.x + DX[ledge.dir] * RADIUS, y: ledge.y, z: this.z + DZ[ledge.dir] * RADIUS };
+  }
+
   private climbOver(input: Input) {
     const rise = this.to.y - this.from.y;
-    const total = this.state === 'pullUp' ? PULL_UP_TICKS : rise > 2.5 * CLICK ? 24 : 18;
-    const t = clamp(this.ticks / total, 0, 1);
+    const t = clamp(this.ticks / this.climbTicks, 0, 1);
     const up = smooth(clamp(t / 0.75, 0, 1));
     const over = smooth(clamp((t - 0.5) / 0.5, 0, 1));
     this.y = this.from.y + rise * up;
@@ -686,18 +731,49 @@ export class Player {
     }
   }
 
+  // --- Harm ------------------------------------------------------------------
+
+  /** Take a hit. Returns false when it had no effect. */
+  hurt(amount: number) {
+    if (this.safeTicks > 0 || this.state === 'dead' || this.state === 'roll') return false;
+    this.health -= amount;
+    this.safeTicks = 24;
+    this.events.push('hurt');
+    if (this.health <= 0) this.die();
+    return true;
+  }
+
+  die() {
+    if (this.state === 'dead') return;
+    this.health = 0;
+    this.speed = 0;
+    this.vy = 0;
+    this.block = null;
+    this.events.push('death');
+    this.set('dead');
+  }
+
+  private checkHazards() {
+    if (this.state === 'dead') return;
+    const cx = cellOf(this.x);
+    const cz = cellOf(this.z);
+    if (this.level.hasSpikes(cx, cz) && this.y <= this.level.floor(cx, cz) + 40) return this.die();
+    if (this.airborne && this.y < this.groundY - ABYSS_FALL && this.level.floor(cx, cz) <= ABYSS) this.die();
+  }
+
   // --- Bookkeeping -----------------------------------------------------------
 
   private touchBeacons() {
     if (this.airborne || this.state === 'dead') return;
     for (const b of this.level.beacons) {
-      if (b.lit || Math.hypot(b.x - this.x, b.z - this.z) > 450) continue;
+      if (Math.hypot(b.x - this.x, b.z - this.z) > 450) continue;
       const floor = this.level.floorAt(b.x, b.z);
       if (Math.abs(floor - this.y) > STEP) continue;
+      if (b.lit && this.health >= MAX_HEALTH) continue;
+      this.events.push(b.lit ? 'rest' : 'beacon');
       b.lit = true;
       this.checkpoint = { x: this.x, y: this.y, z: this.z, yaw: this.yaw };
       this.health = MAX_HEALTH;
-      this.events.push('beacon');
     }
   }
 
@@ -706,6 +782,7 @@ export class Player {
     this.prevY = this.y;
     this.prevZ = this.z;
     this.prevYaw = this.yaw;
+    this.prevTravelled = this.travelled;
     for (const b of this.level.blocks) {
       b.prevX = b.x;
       b.prevZ = b.z;

@@ -2,11 +2,11 @@
 replicaCount: 1
 
 image:
-  # Required: where your image is stored, for example registry.example.com/soulraider
-  repository: ""
-  # Empty means the chart's appVersion.
-  tag: ""
-  pullPolicy: IfNotPresent
+  # Published by .github/workflows/image.yml
+  repository: ghcr.io/toamto94/soulraider
+  # "latest" is the newest build. Use a "sha-..." tag to stay on one version.
+  tag: latest
+  pullPolicy: Always
 
 # Names of existing secrets for a private registry, for example [{ name: my-registry }]
 imagePullSecrets: []

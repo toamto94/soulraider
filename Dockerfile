@@ -1,5 +1,6 @@
 # Builds the game and serves it as static files on port 8080, without root.
-FROM node:22-alpine AS build
+# The built files are the same for every processor, so build them only once.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci

@@ -13,17 +13,15 @@ npm run build    # dist/index.html plus dist/assets (needs a web server)
 
 ## Run it on Kubernetes
 
-The `Dockerfile` builds the game into a small web server image, and the Helm chart in `deploy/helm/soulraider` runs that image. Build it, push it to a registry your cluster can read, and install the chart:
+GitHub builds the game into a small web server image on every push to `first-level` or `main` and publishes it as `ghcr.io/toamto94/soulraider`, for Intel and ARM processors. The Helm chart in `deploy/helm/soulraider` runs that image:
 
 ```
-docker build -t registry.example.com/soulraider:0.1.0 .
-docker push registry.example.com/soulraider:0.1.0
-helm upgrade --install soulraider deploy/helm/soulraider --set image.repository=registry.example.com/soulraider
+helm upgrade --install soulraider deploy/helm/soulraider
 ```
 
-Helm then prints how to open the game. If your computer and the cluster have different processors, such as a Mac with Apple silicon and an Intel cluster, add `--platform linux/amd64` to the build.
+Helm then prints how to open the game. To update to the newest build later, run `kubectl rollout restart deployment/soulraider`. To stay on one version, install with `--set image.tag=sha-...`, using a tag from the repository's package page.
 
-To give the game a public address, add `--set ingress.enabled=true --set ingress.host=play.example.com`. For HTTPS, set `ingress.tlsSecret` to an existing certificate secret. All settings are in `values.yaml` of the chart. Use a new image tag for each version and pass it with `--set image.tag=...`.
+To give the game a public address, add `--set ingress.enabled=true --set ingress.host=play.example.com`. For HTTPS, set `ingress.tlsSecret` to an existing certificate secret. All settings are in `values.yaml` of the chart. If the image is private, name a pull secret in `imagePullSecrets`. To use your own image, build it with `docker build` and set `image.repository` and `image.tag`.
 
 ## How it is built
 

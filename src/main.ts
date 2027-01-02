@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { Sound } from './audio';
+import { NORMAL_VOLUME, Sound, type Channel } from './audio';
 import { Controls } from './controls';
 import { Hero, HuskView } from './render/actors';
 import { ChaseCamera } from './render/chaseCamera';
@@ -133,11 +133,38 @@ const setPlaying = (on: boolean) => {
   sound.pause(!on);
 };
 $('start').addEventListener('click', () => setPlaying(true));
+
+// Volumes: sliders on the start and pause screen, number keys while playing.
+let volumeTimer = 0;
+function setVolume(channel: Channel, volume: number) {
+  sound.setVolume(channel, volume);
+  const now = sound.volume[channel];
+  ($(channel) as HTMLInputElement).value = String(now);
+  $(`${channel}-now`).textContent = String(now);
+  try { localStorage.setItem(`soulraider-${channel}`, String(now)); } catch { /* Storage may be blocked; then it lasts until the page closes. */ }
+}
+for (const channel of ['music', 'effects'] as const) {
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(`soulraider-${channel}`); } catch { /* as above */ }
+  setVolume(channel, saved !== null && Number.isFinite(Number(saved)) ? Number(saved) : NORMAL_VOLUME);
+  const slider = $(channel) as HTMLInputElement;
+  slider.addEventListener('input', () => { setVolume(channel, slider.valueAsNumber); showVolume(); });
+  // Back to the game once the slider is let go.
+  slider.addEventListener('change', () => { if (playing) canvas.focus(); });
+}
+function showVolume() {
+  if (sound.muted) sound.toggle();
+  $('volume').classList.add('show');
+  clearTimeout(volumeTimer);
+  volumeTimer = window.setTimeout(() => $('volume').classList.remove('show'), 2500);
+}
+const VOLUME_KEYS: Record<string, [Channel, number]> = { Digit1: ['music', -10], Digit2: ['music', 10], Digit3: ['effects', -10], Digit4: ['effects', 10] };
 addEventListener('blur', () => { if (!game.complete) setPlaying(false); });
 const controls = new Controls(canvas, (code) => {
   if (!playing && (code === 'Enter' || code === 'Space')) setPlaying(true);
   else if (code === 'Escape') { $('call').textContent = 'Click to continue'; setPlaying(false); }
   else if (code === 'KeyH') document.body.classList.toggle('nohelp');
+  else if (VOLUME_KEYS[code]) { const [c, by] = VOLUME_KEYS[code]; setVolume(c, sound.volume[c] + by); showVolume(); }
   else if (code === 'KeyM') say(sound.toggle() ? 'Sound off' : 'Sound on');
   else if (code === 'KeyR' && playing && !game.complete) game.respawn();
 });
@@ -333,4 +360,4 @@ requestAnimationFrame(frame);
 document.body.classList.add('ready');
 
 // For automated browser checks.
-Object.assign(window, { soulraider: { game, player, level, noInput, renderer, chase, scene, world, hero, tick, draw, THREE, quality: () => quality, freeze: () => (playing = false) } });
+Object.assign(window, { soulraider: { game, player, level, noInput, renderer, chase, scene, world, hero, sound, tick, draw, THREE, quality: () => quality, freeze: () => (playing = false) } });

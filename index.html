@@ -25,10 +25,15 @@
     <dt>Q or K</dt><dd>Roll and turn round</dd>
     <dt>Shift</dt><dd>Walk, stop at edges</dd>
     <dt>Drag the mouse</dt><dd>Look around</dd>
+    <dt>1 2 / 3 4</dt><dd>Volume: music / effects</dd>
     <dt>H / M / R</dt><dd>Hide help / sound / last fire</dd>
   </dl>
 </div>
 <button id="start" class="cover"><b>Soulraider</b><span>Mooncap Ledge. Climb to the mist at the top of the village.</span><i id="call">Loading</i></button>
+<div id="volume">
+  <label for="music">Music</label><input id="music" type="range" min="0" max="100" step="5"><output id="music-now" for="music"></output>
+  <label for="effects">Effects</label><input id="effects" type="range" min="0" max="100" step="5"><output id="effects-now" for="effects"></output>
+</div>
 <div id="end" class="cover"><b>Into the mist</b><span id="stats"></span><button id="again">Play again</button></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

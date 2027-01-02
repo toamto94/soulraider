@@ -40,6 +40,7 @@ The scripts take the folders with the downloaded originals as arguments; those a
 | Q or K | Roll |
 | Shift | Walk |
 | Mouse drag | Look around |
+| 1 2 / 3 4 | Music / effects quieter, louder (sliders on the pause screen) |
 | R / M / H / Esc | Last fire / sound / help / pause |
 
 ## Movement rules

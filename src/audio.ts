@@ -1,3 +1,8 @@
+export type Channel = 'music' | 'effects';
+/** Volumes run from 0 to 100; at this one everything sounds as it was mixed. */
+export const NORMAL_VOLUME = 70;
+const loudness = (volume: number) => (volume / NORMAL_VOLUME) ** 2;
+
 /** All sound is made on the fly, so there is nothing to download. */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -5,6 +10,11 @@ export class Sound {
   private sfx!: GainNode;
   private music!: GainNode;
   private reverb!: ConvolverNode;
+  /** The player's own volumes: everything passes through these, echo included. */
+  private musicLevel!: GainNode;
+  private effectsLevel!: GainNode;
+  private effectsEcho!: GainNode;
+  readonly volume: Record<Channel, number> = { music: NORMAL_VOLUME, effects: NORMAL_VOLUME };
   private hiss!: AudioBuffer;
   /** Low unrest that only swells while something hunts the player. */
   private dread!: GainNode;
@@ -36,8 +46,10 @@ export class Sound {
     limiter.connect(this.gain(0.67, soft));
     soft.connect(c.destination);
     this.master = this.gain(this.muted ? 0 : 1.5, limiter);
-    this.sfx = this.gain(1.9, this.master);
-    this.music = this.gain(0.62, this.master);
+    this.musicLevel = this.gain(loudness(this.volume.music), this.master);
+    this.effectsLevel = this.gain(loudness(this.volume.effects), this.master);
+    this.sfx = this.gain(1.9, this.effectsLevel);
+    this.music = this.gain(0.62, this.musicLevel);
 
     this.hiss = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const h = this.hiss.getChannelData(0);
@@ -57,8 +69,9 @@ export class Sound {
     this.reverb = c.createConvolver();
     this.reverb.buffer = tail;
     this.reverb.connect(this.gain(0.55, this.master));
-    this.music.connect(this.gain(1.1, this.reverb));
-    this.sfx.connect(this.gain(0.2, this.reverb));
+    this.effectsEcho = this.gain(loudness(this.volume.effects), this.reverb);
+    this.musicLevel.connect(this.gain(1.1, this.reverb));
+    this.sfx.connect(this.gain(0.2, this.effectsEcho));
     this.out = this.sfx;
 
     this.wind();
@@ -67,6 +80,13 @@ export class Sound {
     this.fire = this.gain(0, this.sfx);
     this.noiseLoop(520, 0.7, 'bandpass').connect(this.fire);
     this.nextNote = c.currentTime + 1;
+  }
+
+  setVolume(channel: Channel, volume: number) {
+    this.volume[channel] = Math.max(0, Math.min(100, Math.round(volume)));
+    if (!this.ctx) return;
+    const levels = channel === 'music' ? [this.musicLevel] : [this.effectsLevel, this.effectsEcho];
+    for (const l of levels) l.gain.setTargetAtTime(loudness(this.volume[channel]), this.ctx.currentTime, 0.03);
   }
 
   toggle() {
@@ -155,7 +175,7 @@ export class Sound {
   private wind() {
     const c = this.ctx!;
     for (const [freq, q, vol, rate] of [[340, 1.1, 0.075, 0.07], [900, 3.5, 0.02, 0.11]]) {
-      const g = this.gain(vol, this.master);
+      const g = this.gain(vol, this.effectsLevel);
       const f = this.noiseLoop(freq, q, 'bandpass');
       f.connect(g);
       const lfo = c.createOscillator();
@@ -306,8 +326,8 @@ export class Sound {
     dull.type = 'lowpass';
     dull.frequency.value = 1900;
     dull.connect(pan);
-    pan.connect(this.gain(0.35, this.master));
-    pan.connect(this.gain(1.9, this.reverb));
+    pan.connect(this.gain(0.35, this.effectsLevel));
+    pan.connect(this.gain(1.9, this.effectsEcho));
     this.out = dull;
     make();
     this.out = this.sfx;
@@ -321,7 +341,7 @@ export class Sound {
     f.frequency.exponentialRampToValueAtTime(500, at + time);
     const g = this.gain(0, this.out);
     f.connect(g);
-    g.connect(this.gain(0.6, this.reverb));
+    g.connect(this.gain(0.6, this.effectsEcho));
     g.gain.setValueAtTime(0.0001, at);
     g.gain.exponentialRampToValueAtTime(vol, at + attack);
     g.gain.exponentialRampToValueAtTime(0.0004, at + time);

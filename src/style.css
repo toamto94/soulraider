@@ -30,6 +30,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #08090a; col
 #call { font-style: normal; color: #c9a86a; font-size: 23px; margin-top: 16px; }
 #start:focus-visible { outline: 3px solid #b7a888; outline-offset: -8px; }
 .playing #start, .complete #start { display: none; }
+#volume { position: fixed; right: 22px; bottom: 18px; display: grid; grid-template-columns: auto 170px 2.6em; align-items: center; gap: 6px 14px; padding: 12px 16px; background: #070706cc; transition: opacity .3s; }
+#volume label { color: #b7a888; } #volume output { text-align: right; font-variant-numeric: tabular-nums; }
+#volume input { width: 100%; height: 24px; margin: 0; accent-color: #c9a86a; cursor: pointer; }
+#volume input:focus-visible { outline: 2px solid #b7a888; outline-offset: 2px; }
+.playing #volume:not(.show) { opacity: 0; visibility: hidden; pointer-events: none; }
 #end { display: none; } .complete #end { display: grid; }
 #again { font: inherit; font-size: 20px; padding: 10px 26px; margin-top: 12px; color: #12100c; background: #c9a86a; border: 0; cursor: pointer; }
 @media (max-width: 700px), (max-height: 520px) { #help { display: none; } #hint { font-size: 16px; } }

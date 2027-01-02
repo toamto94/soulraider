@@ -3,6 +3,6 @@ name: soulraider
 description: Serves the Soulraider browser game as static files
 type: application
 # Raise this whenever the chart changes.
-version: 0.1.0
-# The game version, and the image tag used when image.tag is empty.
+version: 0.2.0
+# The game version.
 appVersion: "0.1.0"

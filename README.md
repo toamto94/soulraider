@@ -11,6 +11,20 @@ npm test         # movement rules
 npm run build    # dist/index.html plus dist/assets (needs a web server)
 ```
 
+## Run it on Kubernetes
+
+The `Dockerfile` builds the game into a small web server image, and the Helm chart in `deploy/helm/soulraider` runs that image. Build it, push it to a registry your cluster can read, and install the chart:
+
+```
+docker build -t registry.example.com/soulraider:0.1.0 .
+docker push registry.example.com/soulraider:0.1.0
+helm upgrade --install soulraider deploy/helm/soulraider --set image.repository=registry.example.com/soulraider
+```
+
+Helm then prints how to open the game. If your computer and the cluster have different processors, such as a Mac with Apple silicon and an Intel cluster, add `--platform linux/amd64` to the build.
+
+To give the game a public address, add `--set ingress.enabled=true --set ingress.host=play.example.com`. For HTTPS, set `ingress.tlsSecret` to an existing certificate secret. All settings are in `values.yaml` of the chart. Use a new image tag for each version and pass it with `--set image.tag=...`.
+
 ## How it is built
 
 - `src/sim`: the game logic, with no graphics code. It runs at a fixed 30 ticks per second on a grid of 1024-unit sectors and 256-unit height clicks, so every jump is repeatable. Tuning values are in `constants.ts`.

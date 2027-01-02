@@ -1,0 +1,37 @@
+# Number of identical web servers. One is enough to play.
+replicaCount: 1
+
+image:
+  # Required: where your image is stored, for example registry.example.com/soulraider
+  repository: ""
+  # Empty means the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Names of existing secrets for a private registry, for example [{ name: my-registry }]
+imagePullSecrets: []
+
+service:
+  type: ClusterIP
+  port: 80
+
+# Makes the game reachable from outside the cluster. Needs an ingress controller.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Required when enabled, for example play.example.com
+  host: ""
+  # Existing TLS secret for the host. Empty means plain HTTP.
+  tlsSecret: ""
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

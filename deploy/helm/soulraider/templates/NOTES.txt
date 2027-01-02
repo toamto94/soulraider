@@ -1,0 +1,7 @@
+{{- if .Values.ingress.enabled }}
+Play at http{{ if .Values.ingress.tlsSecret }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+To play, run this and open http://localhost:8080
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward service/{{ include "soulraider.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}
